@@ -13,7 +13,7 @@ Design notes and constraints are in [`CLAUDE.md`](CLAUDE.md).
 | `bindings/` | pybind11 module `fpcore` (`Problem`, `solve`, `check_feasibility`) |
 | `my_optimizer.py` | Evaluator entry point (`MyOptimizer`): tensors → `fpcore.solve` → positions |
 | `scripts/` | `evaluate.sh` (build + evaluate + summarize), `summarize_results.py` |
-| `tests/` | Pipeline sanity tests |
+| `tests/` | Pipeline sanity tests; metric parity with the official evaluator |
 | `analysis/` | Dataset statistics scripts and their outputs |
 | `results/` | Evaluation results (git-ignored) |
 | `baselines.json` | Per-case baseline HPWL / bbox area (from `--baseline`) |
@@ -49,6 +49,7 @@ The validation set (100 cases, 21–120 blocks, ~256 MB) is downloaded to
 scripts/evaluate.sh                    # extra args are passed on, e.g. --test-id 99
 
 .venv/bin/python tests/test_pipeline.py
+.venv/bin/python tests/test_metrics.py     # ~1 min: parity with the official evaluator
 ```
 
 ## Evaluator (manual use)

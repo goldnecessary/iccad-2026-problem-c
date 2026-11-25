@@ -3,6 +3,8 @@
 //   prob = fpcore.Problem(area, constraints, target, b2b, p2b, pins)
 //   pos  = fpcore.solve(prob, seed=0, verbose=False)        # ndarray [n, 4] (x, y, w, h)
 //   rep  = fpcore.check_feasibility(prob, pos)               # dict
+//   fpcore.hpwl / bbox_area / count_violations / score / estimate_area_baseline
+//   fpcore.group_components(rects)                           # rects [m, 4]
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
@@ -11,6 +13,7 @@
 #include <string>
 
 #include "feasibility.hpp"
+#include "metrics.hpp"
 #include "problem.hpp"
 #include "solver.hpp"
 
@@ -104,6 +107,17 @@ py::array_t<double> to_array(const fp::Placement& pl) {
     return out;
 }
 
+py::dict violations_dict(const fp::Violations& v) {
+    py::dict d;
+    d["boundary"] = v.boundary;
+    d["grouping"] = v.grouping;
+    d["mib"] = v.mib;
+    d["total"] = v.total();
+    d["n_soft"] = v.n_soft;
+    d["relative"] = v.relative();
+    return d;
+}
+
 }  // namespace
 
 PYBIND11_MODULE(fpcore, m) {
@@ -145,4 +159,67 @@ PYBIND11_MODULE(fpcore, m) {
             return d;
         },
         py::arg("problem"), py::arg("positions"));
+
+    m.def(
+        "hpwl",
+        [](const fp::Problem& p, DArr pos) {
+            const auto wl = fp::hpwl(p, to_placement(pos, p.n()));
+            py::dict d;
+            d["b2b"] = wl.b2b;
+            d["p2b"] = wl.p2b;
+            d["total"] = wl.total();
+            return d;
+        },
+        py::arg("problem"), py::arg("positions"));
+
+    m.def(
+        "bbox_area",
+        [](DArr pos) {
+            const auto b = pos.request();
+            require_shape(b, 4, "positions");
+            return fp::bounding_box(to_placement(pos, static_cast<int>(b.shape[0]))).area();
+        },
+        py::arg("positions"));
+
+    m.def(
+        "count_violations",
+        [](const fp::Problem& p, DArr pos) {
+            return violations_dict(fp::count_violations(p, to_placement(pos, p.n())));
+        },
+        py::arg("problem"), py::arg("positions"));
+
+    m.def(
+        "score",
+        [](const fp::Problem& p, DArr pos, double hpwl_baseline, double area_baseline) {
+            const auto s = fp::score(p, to_placement(pos, p.n()), {hpwl_baseline, area_baseline});
+            py::dict d;
+            d["feasible"] = s.feasible;
+            d["hpwl"] = s.hpwl;
+            d["area"] = s.area;
+            d["hpwl_gap"] = s.hpwl_gap;
+            d["area_gap"] = s.area_gap;
+            d["violations"] = violations_dict(s.violations);
+            d["cost"] = s.cost;
+            return d;
+        },
+        py::arg("problem"), py::arg("positions"), py::arg("hpwl_baseline"),
+        py::arg("area_baseline"),
+        "Official cost (runtime factor 1). Exact when given the real baseline.");
+
+    m.def(
+        "estimate_area_baseline",
+        [](const fp::Problem& p) { return fp::estimate_baseline(p, 0).area; },
+        py::arg("problem"), "sum(a_i) / 0.97 (GT whitespace is ~3% on the validation set).");
+
+    m.def(
+        "group_components",
+        [](DArr rects) {
+            const auto b = rects.request();
+            require_shape(b, 4, "rects");
+            const int m = static_cast<int>(b.shape[0]);
+            std::vector<int> idx(m);
+            for (int i = 0; i < m; ++i) idx[i] = i;
+            return fp::group_components(idx, to_placement(rects, m));
+        },
+        py::arg("rects"), "Connected components under the evaluator's (exact) rule.");
 }

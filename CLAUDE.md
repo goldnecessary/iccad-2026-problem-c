@@ -189,16 +189,23 @@ Reproduce with `.venv/bin/python analysis/validation_stats.py`. GT = ground-trut
 - Child-role convention: the MP-tree patent swaps roles vs. the original B*-tree
   (right child = adjacent block to the right; left child = above at same x). Pick ONE
   convention and use it consistently for islands and sub-trees.
-- Use an epsilon for all geometric comparisons (abutment, overlap, boundary contact).
+- Use an epsilon for overlap and boundary-contact comparisons (evaluator: 1e-6), BUT
+  grouping connectivity is EXACT in the evaluator (shapely union): a 1e-12 gap
+  disconnects. Packers must produce bit-identical abutment coordinates
+  (e.g. child.x = parent.x + parent.w, computed once); `edge_connected` uses no epsilon.
 
 ## Immediate next steps
 1. ~~Validation-set statistics~~ — done (`analysis/`, summarized above).
 2. ~~Python ↔ C++ (pybind11) pipeline with a trivial always-feasible packer~~ — done.
    Shelf packer: 100/100 feasible, score 9.63 (V_rel 0.80, area gap 0.22, HPWL gap 1.34).
-3. C++ scoring, in two parts:
-   a. Exact offline scorer matching the official `compute_cost` (~1e-6), given the
-      baseline: for testing, tuning in C++, and the debug violation assertion.
-   b. SA cost: area + HPWL with proxy normalization (no baseline, no violation terms).
+3. ~~C++ metrics and costs~~ — done (`src/metrics.*`, `src/sa_cost.hpp`, `src/dsu.hpp`).
+   `count_violations` (debug assertion), `SACost` (HPWL/H_ref + area/A_ref), and
+   `score` (official formula; exact with the real baseline, else `estimate_baseline`,
+   area = Σa/0.97, within ±2% of the real one). `tests/test_metrics.py`: 700 placements
+   match the evaluator exactly (HPWL, area, each violation type, V_rel, cost); grouping
+   rule fuzzed against shapely (20k layouts). Timing on k = 120: HPWL ~50 µs (b2b nets
+   ~ complete graph: 7056 of 7140 pairs), violations ~5 µs, feasibility ~20 µs.
+   → Plan incremental HPWL for SA runtime.
 4. Minimal prototype (LB + RT trees, islands, DSU rejection, corner anchors, no tuning).
    Measure the area gap vs. baseline on the largest validation cases before adding
    more machinery.
