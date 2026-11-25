@@ -1,0 +1,148 @@
+// pybind11 bindings: `fpcore` Python module.
+//
+//   prob = fpcore.Problem(area, constraints, target, b2b, p2b, pins)
+//   pos  = fpcore.solve(prob, seed=0, verbose=False)        # ndarray [n, 4] (x, y, w, h)
+//   rep  = fpcore.check_feasibility(prob, pos)               # dict
+#include <pybind11/numpy.h>
+#include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
+
+#include <stdexcept>
+#include <string>
+
+#include "feasibility.hpp"
+#include "problem.hpp"
+#include "solver.hpp"
+
+namespace py = pybind11;
+
+namespace {
+
+using DArr = py::array_t<double, py::array::c_style | py::array::forcecast>;
+using IArr = py::array_t<int, py::array::c_style | py::array::forcecast>;
+
+void require_shape(const py::buffer_info& b, py::ssize_t cols, const char* name) {
+    if (b.ndim != 2 || b.shape[1] != cols)
+        throw std::invalid_argument(std::string(name) + ": expected shape [m, " +
+                                    std::to_string(cols) + "]");
+}
+
+fp::Problem make_problem(DArr area, IArr constraints, DArr target, DArr b2b, DArr p2b,
+                         DArr pins) {
+    const auto ab = area.request(), cb = constraints.request(), tb = target.request();
+    if (ab.ndim != 1) throw std::invalid_argument("area: expected shape [n]");
+    const py::ssize_t n = ab.shape[0];
+    require_shape(cb, 5, "constraints");
+    require_shape(tb, 4, "target");
+    if (cb.shape[0] != n || tb.shape[0] != n)
+        throw std::invalid_argument("area / constraints / target: row counts differ");
+
+    const auto bb = b2b.request(), pb = p2b.request(), qb = pins.request();
+    require_shape(bb, 3, "b2b");
+    require_shape(pb, 3, "p2b");
+    require_shape(qb, 2, "pins");
+
+    auto a = area.unchecked<1>();
+    auto c = constraints.unchecked<2>();
+    auto t = target.unchecked<2>();
+    auto e = b2b.unchecked<2>();
+    auto f = p2b.unchecked<2>();
+    auto q = pins.unchecked<2>();
+
+    fp::Problem p;
+    p.blocks.resize(n);
+    for (py::ssize_t i = 0; i < n; ++i) {
+        fp::Block& b = p.blocks[i];
+        b.area = a(i);
+        b.fixed = c(i, 0) != 0;
+        b.preplaced = c(i, 1) != 0;
+        b.mib = c(i, 2);
+        b.cluster = c(i, 3);
+        b.boundary = c(i, 4);
+        b.target = {t(i, 0), t(i, 1), t(i, 2), t(i, 3)};
+        if (b.shaped() && (b.target.w <= 0 || b.target.h <= 0))
+            throw std::invalid_argument("block " + std::to_string(i) +
+                                        " is fixed/preplaced but has no target (w, h)");
+        if (b.preplaced && (b.target.x < 0 || b.target.y < 0))
+            throw std::invalid_argument("block " + std::to_string(i) +
+                                        " is preplaced but has no target (x, y)");
+    }
+    const auto in_range = [](double v, py::ssize_t hi) { return v >= 0 && v < hi; };
+    for (py::ssize_t r = 0; r < bb.shape[0]; ++r) {
+        if (!in_range(e(r, 0), n) || !in_range(e(r, 1), n))
+            throw std::invalid_argument("b2b row " + std::to_string(r) + ": block index out of range");
+        p.b2b.push_back({static_cast<int>(e(r, 0)), static_cast<int>(e(r, 1)), e(r, 2)});
+    }
+    for (py::ssize_t r = 0; r < pb.shape[0]; ++r) {
+        if (!in_range(f(r, 0), qb.shape[0]) || !in_range(f(r, 1), n))
+            throw std::invalid_argument("p2b row " + std::to_string(r) + ": index out of range");
+        p.p2b.push_back({static_cast<int>(f(r, 0)), static_cast<int>(f(r, 1)), f(r, 2)});
+    }
+    for (py::ssize_t r = 0; r < qb.shape[0]; ++r) p.pins.push_back({q(r, 0), q(r, 1)});
+    return p;
+}
+
+fp::Placement to_placement(DArr pos, int n) {
+    const auto b = pos.request();
+    require_shape(b, 4, "positions");
+    if (b.shape[0] != n) throw std::invalid_argument("positions: expected one row per block");
+    auto v = pos.unchecked<2>();
+    fp::Placement pl(n);
+    for (int i = 0; i < n; ++i) pl[i] = {v(i, 0), v(i, 1), v(i, 2), v(i, 3)};
+    return pl;
+}
+
+py::array_t<double> to_array(const fp::Placement& pl) {
+    py::array_t<double> out({static_cast<py::ssize_t>(pl.size()), py::ssize_t{4}});
+    auto v = out.mutable_unchecked<2>();
+    for (py::ssize_t i = 0; i < static_cast<py::ssize_t>(pl.size()); ++i) {
+        v(i, 0) = pl[i].x;
+        v(i, 1) = pl[i].y;
+        v(i, 2) = pl[i].w;
+        v(i, 3) = pl[i].h;
+    }
+    return out;
+}
+
+}  // namespace
+
+PYBIND11_MODULE(fpcore, m) {
+    m.doc() = "FloorSet floorplanner core (C++)";
+
+    py::class_<fp::Problem>(m, "Problem")
+        .def(py::init(&make_problem), py::arg("area"), py::arg("constraints"), py::arg("target"),
+             py::arg("b2b"), py::arg("p2b"), py::arg("pins"),
+             "area [n]; constraints [n,5] (fixed, preplaced, mib, cluster, boundary); "
+             "target [n,4] (x,y,w,h, -1 = free); b2b [m,3] (i, j, w); p2b [m,3] (pin, block, w); "
+             "pins [p,2]. Padding rows must already be removed from b2b / p2b.")
+        .def_property_readonly("n", &fp::Problem::n)
+        .def_property_readonly("num_b2b", [](const fp::Problem& p) { return p.b2b.size(); })
+        .def_property_readonly("num_p2b", [](const fp::Problem& p) { return p.p2b.size(); })
+        .def_property_readonly("num_pins", [](const fp::Problem& p) { return p.pins.size(); });
+
+    m.def(
+        "solve",
+        [](const fp::Problem& p, std::uint64_t seed, bool verbose) {
+            fp::Placement pl;
+            {
+                py::gil_scoped_release release;
+                pl = fp::solve(p, fp::SolveOptions{seed, verbose});
+            }
+            return to_array(pl);
+        },
+        py::arg("problem"), py::arg("seed") = 0, py::arg("verbose") = false,
+        "Return an [n, 4] array of (x, y, w, h).");
+
+    m.def(
+        "check_feasibility",
+        [](const fp::Problem& p, DArr pos) {
+            const auto r = fp::check_feasibility(p, to_placement(pos, p.n()));
+            py::dict d;
+            d["ok"] = r.ok();
+            d["overlaps"] = r.overlaps;
+            d["area_violations"] = r.area_violations;
+            d["dim_violations"] = r.dim_violations;
+            return d;
+        },
+        py::arg("problem"), py::arg("positions"));
+}

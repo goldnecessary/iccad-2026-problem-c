@@ -9,7 +9,13 @@ Design notes and constraints are in [`CLAUDE.md`](CLAUDE.md).
 | Path | Contents |
 |---|---|
 | `FloorSet/` | Official repo (git submodule, kept unmodified): evaluator, loaders, spec PDF |
+| `src/` | C++17 core (no Python dependency): problem model, feasibility check, packers, solver |
+| `bindings/` | pybind11 module `fpcore` (`Problem`, `solve`, `check_feasibility`) |
+| `my_optimizer.py` | Evaluator entry point (`MyOptimizer`): tensors → `fpcore.solve` → positions |
+| `scripts/` | `evaluate.sh` (build + evaluate + summarize), `summarize_results.py` |
+| `tests/` | Pipeline sanity tests |
 | `analysis/` | Dataset statistics scripts and their outputs |
+| `results/` | Evaluation results (git-ignored) |
 | `baselines.json` | Per-case baseline HPWL / bbox area (from `--baseline`) |
 
 ## Setup
@@ -21,7 +27,8 @@ cd iccad-2026-problem-c
 # uv is used because the system python3 lacks ensurepip (pip3 install --user uv)
 uv venv .venv --python 3.10
 uv pip install --python .venv/bin/python torch --index-url https://download.pytorch.org/whl/cpu
-uv pip install --python .venv/bin/python -r FloorSet/iccad2026contest/requirements.txt pybind11
+uv pip install --python .venv/bin/python -r FloorSet/iccad2026contest/requirements.txt \
+    pybind11 cmake ninja
 ```
 
 Use the contest folder's `requirements.txt`, not the root one: the root file pins
@@ -31,7 +38,20 @@ grouping check (`TypeError: ufunc 'create_collection' not supported`).
 The validation set (100 cases, 21–120 blocks, ~256 MB) is downloaded to
 `FloorSet/LiteTensorDataTest/` on first use.
 
-## Evaluator
+## Build, evaluate, test
+
+```bash
+# Build the C++ core (needs g++ >= 9 and the python3.10 dev headers)
+.venv/bin/cmake -S . -B build -G Ninja -DPython_EXECUTABLE=$PWD/.venv/bin/python
+.venv/bin/cmake --build build
+
+# Build + evaluate all 100 cases + summarize; results go to results/
+scripts/evaluate.sh                    # extra args are passed on, e.g. --test-id 99
+
+.venv/bin/python tests/test_pipeline.py
+```
+
+## Evaluator (manual use)
 
 Run from inside `FloorSet/iccad2026contest/` (it resolves data paths relative to that folder):
 
