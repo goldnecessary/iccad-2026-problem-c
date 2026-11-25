@@ -87,16 +87,60 @@ low temperature it is never accepted; shrink/expand would also be asymmetric.
 - Fallback: BL + BR packing with fixed width and free height is always overlap-free.
 - Never return an infeasible case (cost 10); a soft violation costs at most exp(2*V_rel).
 
+## Validation-set facts (from `analysis/`, see `analysis/FINDINGS.md`)
+Reproduce with `.venv/bin/python analysis/validation_stats.py`. GT = ground-truth placement.
+- **Whitespace target ~3%.** GT bbox ≈ Σa / 0.97 (range 1–5%). +15% whitespace ≈ 14%
+  area gap ≈ ×1.07 cost. Start loose for feasibility, but shrink toward 3–5%.
+- **GT violates soft constraints; V_rel is NOT clamped.** GT has soft violations in 90/100
+  cases (mean GT cost 1.11). Matching GT area/HPWL with zero violations scores ~1.00,
+  i.e. better than GT. GT misses only R/T boundary codes (L/B/BL: 0%, R/T/TL: 14%,
+  BR: 32%, TR: 52%), by small gaps (median 0.8% of the bbox side).
+- **One soft violation ≈ 7% area gap** on large cases (N_soft ≈ 59 → ×1.034 each).
+  Weight violations at their true cost (~2/N_soft in log-cost), not as a tie-breaker.
+- **Anchor packing at (0,0).** GT bbox origin is (0,0) in 100/100 cases; preplaced
+  coordinates are in that frame and reach ~82% of W/H (median). Pins do NOT reveal W/H
+  (they extend up to 20% beyond the bbox).
+- **Large cases are tall:** GT W/H mean 0.62 on the top-24 (0.49–1.66 overall). Do not
+  fix a near-square outline; try several aspect ratios or let the outer loop adjust it.
+- **Soft blocks:** GT aspect ratio ≤ 3 always → reshape range [1/3, 3]. Size soft blocks
+  at ~0.991 × target area (1% tolerance minus float margin): ~0.9% free area.
+- **MIB:** exactly 1 group per case (3–7 members). In 56% of cases it has a fixed/
+  preplaced member, which dictates the shape (never conflicting). Members are spread
+  across 0–2 clusters plus free blocks → an MIB-shape move repacks every affected island.
+- **Clusters:** 3–4 per case, sizes 2–10. 73% have ≥1 boundary member; 32% need TWO
+  sides (RT/RB/LT/LB) → effectively a corner island. 54% contain a fixed/preplaced
+  block (cannot rotate); ~0.7 clusters/case contain a preplaced block (anchored island);
+  56 clusters combine preplaced + boundary members. Conflicts: none need L+R, one needs T+B.
+- **Per-block overlap:** ~13 blocks/case carry ≥2 constraint types. Most common:
+  cluster+boundary (~5/case), fixed+boundary, fixed+cluster, MIB+boundary.
+- **Boundary codes:** 11–37 blocks/case; each corner code (TL/TR/BL/BR) ~once per case;
+  codes with a top bit 3–9 per case.
+- **Tooling:** root `FloorSet/requirements.txt` pins Shapely 2.0.5, which crashes with
+  NumPy 2.x; use `FloorSet/iccad2026contest/requirements.txt` (venv has Shapely 2.1.2).
+
+### Implications for the design
+- **Islands must be boundary-aware, not packed in isolation.** Place L-coded members
+  on the island's left profile (leftmost branch), B-coded on its bottom chain, etc.
+  Track each island's required outward sides; only place it where those sides can be
+  reached (or penalize). Mirroring swaps L/R requirements and is the main fix move.
+  Corner islands compete with the ~4 corner-coded single blocks for the 4 corners.
+- **Anchored islands are a core path, not an edge case:** the preplaced member fixes
+  the island's position, other members pack around it, no whole-island moves.
+- **Island moves:** mirror is legal for movable islands; rotation is blocked for the
+  ~54% containing a non-square fixed block.
+
 ## Known problems (priority order)
-1. **Structural area overhead (most critical).** Island side-pockets, the sub-tree seam,
-   and islands that cannot wrap around other blocks all add dead space. It affects every
-   case, is worst on the heavily weighted large cases, and cannot be tuned away.
-2. **Preplaced blocks.** Anchor any island containing them; shifting a block around a
-   blockage can break its boundary contact.
-3. Conflicting constraints (e.g. a group needing members on opposite edges).
-4. Move-set balance across island / sub-tree / shape / mirror moves.
-5. Contour bookkeeping for islands (bottom profile needed in top-packed sub-trees).
-6. Runtime (counts via RF), especially on large cases.
+1. **Boundary-aware island packing** (new; affects 73% of clusters, 32% need a corner).
+2. **Preplaced blocks / anchored islands.** Common (~0.7 clusters/case contain one);
+   shifting a block around a blockage can break its boundary contact.
+3. **Structural area overhead.** Island side-pockets, the sub-tree seam, and islands that
+   cannot wrap around other blocks all add dead space, measured against a ~3% GT
+   whitespace target. Worst on the heavily weighted large cases; cannot be tuned away.
+4. **Top-constraint repair.** Satisfying the R/T codes GT misses is how to beat GT.
+5. Move-set balance across island / sub-tree / shape / mirror moves.
+6. Contour bookkeeping for islands (bottom profile needed in top-packed sub-trees).
+7. Runtime (counts via RF), especially on large cases.
+(Conflicting constraints, formerly #3, are nearly absent in the validation set.)
 
 ## Implementation notes
 - Child-role convention: the MP-tree patent swaps roles vs. the original B*-tree
@@ -105,10 +149,10 @@ low temperature it is never accepted; shrink/expand would also be asymmetric.
 - Use an epsilon for all geometric comparisons (abutment, overlap, boundary contact).
 
 ## Immediate next steps
-1. Validation-set statistics: group sizes, # groups/case, boundary-code frequencies
-   (especially top), preplaced-in-group and preplaced-on-boundary counts, blocks with
-   multiple constraints.
-2. Minimal prototype (islands + BL/BR, DSU check, no tuning). Measure the area gap vs.
+1. ~~Validation-set statistics~~ — done (`analysis/`, summarized above).
+2. Python ↔ C++ (pybind11) pipeline with a trivial always-feasible packer.
+3. C++ cost function verified against the official `compute_cost` (~1e-6).
+4. Minimal prototype (islands + BL/BR, DSU check, no tuning). Measure the area gap vs.
    baseline on the largest validation cases before adding more machinery.
 
 ## References
