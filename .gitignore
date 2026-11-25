@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.so
+build/
+*_results.json
+*_solutions.json
