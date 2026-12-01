@@ -136,15 +136,17 @@ PYBIND11_MODULE(fpcore, m) {
 
     m.def(
         "solve",
-        [](const fp::Problem& p, std::uint64_t seed, bool verbose) {
+        [](const fp::Problem& p, std::uint64_t seed, bool verbose, double moves_per_block,
+           double time_limit) {
             fp::Placement pl;
             {
                 py::gil_scoped_release release;
-                pl = fp::solve(p, fp::SolveOptions{seed, verbose});
+                pl = fp::solve(p, fp::SolveOptions{seed, verbose, moves_per_block, time_limit});
             }
             return to_array(pl);
         },
         py::arg("problem"), py::arg("seed") = 0, py::arg("verbose") = false,
+        py::arg("moves_per_block") = 400.0, py::arg("time_limit") = 0.0,
         "Return an [n, 4] array of (x, y, w, h).");
 
     m.def(

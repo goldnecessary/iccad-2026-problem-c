@@ -12,7 +12,8 @@ Design notes and constraints are in [`CLAUDE.md`](CLAUDE.md).
 | `src/` | C++17 core (no Python dependency): problem model, feasibility check, packers, solver |
 | `bindings/` | pybind11 module `fpcore` (`Problem`, `solve`, `check_feasibility`) |
 | `my_optimizer.py` | Evaluator entry point (`MyOptimizer`): tensors → `fpcore.solve` → positions |
-| `scripts/` | `evaluate.sh` (build + evaluate + summarize), `summarize_results.py` |
+| `scripts/` | `evaluate.sh` (build + evaluate + summarize), `run_parallel.py` (multithreaded runner, official scoring), `summarize_results.py` |
+| `fpdev.py` | Shared dev helpers: load cases like the evaluator, official scoring |
 | `tests/` | Pipeline sanity tests; metric parity with the official evaluator |
 | `analysis/` | Dataset statistics scripts and their outputs |
 | `results/` | Evaluation results (git-ignored) |
@@ -47,6 +48,9 @@ The validation set (100 cases, 21–120 blocks, ~256 MB) is downloaded to
 
 # Build + evaluate all 100 cases + summarize; results go to results/
 scripts/evaluate.sh                    # extra args are passed on, e.g. --test-id 99
+
+# Faster: all cases on 16 threads, scored with the official evaluate_solution
+.venv/bin/python scripts/run_parallel.py --label myrun [--cases 76-99] [--moves-per-block 1600]
 
 .venv/bin/python tests/test_pipeline.py
 .venv/bin/python tests/test_metrics.py     # ~1 min: parity with the official evaluator

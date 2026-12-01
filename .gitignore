@@ -4,3 +4,4 @@ __pycache__/
 build/
 *_results.json
 *_solutions.json
+results/

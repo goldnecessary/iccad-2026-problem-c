@@ -12,9 +12,14 @@ def main(path):
     print(f"\n{path}\nTotal score {r['total_score']:.4f} | feasible "
           f"{sum(x['is_feasible'] for x in t)}/{len(t)}")
     print(f"{'':22s}{'mean':>8s}{'median':>8s}{'top-24':>8s}")
-    for k in ("hpwl_gap", "area_gap", "violations_relative", "cost", "runtime_seconds"):
+    for x in t:  # official quality factor, i.e. cost without the violation/runtime terms
+        x["quality"] = 1 + 0.5 * (max(0.0, x["hpwl_gap"]) + max(0.0, x["area_gap"]))
+    for k in ("hpwl_gap", "area_gap", "quality", "violations_relative", "cost", "runtime_seconds"):
         a = np.array([x[k] for x in t], float)
         print(f"{k:22s}{a.mean():8.3f}{np.median(a):8.3f}{a[-24:].mean():8.3f}")
+    w = np.exp(np.array([x["block_count"] for x in t], float) / 12)
+    q = np.array([x["quality"] for x in t])
+    print(f"{'quality (score-weighted)':22s}{(w * q).sum() / w.sum():8.3f}")
 
 
 if __name__ == "__main__":

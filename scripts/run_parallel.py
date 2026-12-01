@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Run MyOptimizer on validation cases in parallel and score each with the official
+`evaluate_solution` (runtime factor 1, like the local evaluator). Much faster than the
+serial `iccad2026_evaluate.py --evaluate` once SA takes seconds per case.
+
+    .venv/bin/python scripts/run_parallel.py                     # all 100 cases
+    .venv/bin/python scripts/run_parallel.py --cases 76-99 --moves-per-block 800
+    .venv/bin/python scripts/run_parallel.py --label m1 --seed 3
+
+Writes results/<timestamp>_<label>.json in the evaluator's results format, so
+scripts/summarize_results.py works on it, and updates results/latest_results.json.
+"""
+import argparse
+import json
+import os
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+from fpdev import ev, load_cases, mo, official  # noqa: E402
+import summarize_results  # noqa: E402
+
+
+def parse_cases(spec, n):
+    if not spec:
+        return list(range(n))
+    ids = []
+    for part in spec.split(","):
+        a, _, b = part.partition("-")
+        ids.extend(range(int(a), int(b) + 1) if b else [int(a)])
+    return ids
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    ap.add_argument("--cases", default="", help="e.g. '0-99' or '76-99,12'")
+    ap.add_argument("--moves-per-block", type=float, default=400.0)
+    ap.add_argument("--time-limit", type=float, default=0.0)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--threads", type=int, default=os.cpu_count())
+    ap.add_argument("--label", default="run")
+    ap.add_argument("--verbose", action="store_true")
+    args = ap.parse_args()
+
+    cases = load_cases()
+    ids = parse_cases(args.cases, len(cases))
+    opt = mo.MyOptimizer(verbose=args.verbose, seed=args.seed,
+                         moves_per_block=args.moves_per_block, time_limit=args.time_limit)
+
+    def work(i):
+        c = cases[i]
+        t = time.perf_counter()
+        pos = opt.solve(c["k"], c["area"], c["b2b"], c["p2b"], c["pins"], c["cons"], c["target"])
+        rt = time.perf_counter() - t
+        m = official(c, pos)
+        return dict(test_id=i, block_count=c["k"], is_feasible=m.is_feasible,
+                    hpwl_gap=m.hpwl_gap, area_gap=m.area_gap,
+                    violations_relative=m.violations_relative, runtime_seconds=rt,
+                    cost=m.cost, boundary_violations=m.boundary_violations,
+                    grouping_violations=m.grouping_violations, mib_violations=m.mib_violations,
+                    positions=[list(p) for p in pos])
+
+    t0 = time.perf_counter()
+    with ThreadPoolExecutor(max_workers=args.threads) as pool:
+        # largest cases first so the slowest jobs start early
+        results = list(pool.map(work, sorted(ids, key=lambda i: -cases[i]["k"])))
+    wall = time.perf_counter() - t0
+    results.sort(key=lambda r: r["test_id"])
+
+    total = ev.compute_total_score([r["cost"] for r in results], [r["block_count"] for r in results])
+    out = dict(submission_name=f"my_optimizer:{args.label}", timestamp=datetime.now().isoformat(),
+               total_score=total, settings=vars(args), wall_seconds=wall, test_results=results)
+    (ROOT / "results").mkdir(exist_ok=True)
+    path = ROOT / "results" / f"{datetime.now():%Y%m%d-%H%M%S}_{args.label}.json"
+    path.write_text(json.dumps(out, indent=1))
+    (ROOT / "results" / "latest_results.json").write_text(json.dumps(out, indent=1))
+    summarize_results.main(str(path))
+    print(f"wall time {wall:.1f}s on {args.threads} threads")
+
+
+if __name__ == "__main__":
+    main()

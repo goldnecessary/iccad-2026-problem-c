@@ -68,6 +68,8 @@ def test_validation_set_agrees_with_evaluator():
         pos = opt.solve(c["k"], c["area"], c["b2b"], c["p2b"], c["pins"], c["cons"], c["target"])
         assert fpcore.check_feasibility(prob, np.array(pos))["ok"], f"case {c['id']}"
         assert official(c, pos).is_feasible, f"case {c['id']}: evaluator says infeasible"
+        scaled = np.array(pos) * 1024  # every coordinate on the 2^-10 grid (exact abutment)
+        assert np.array_equal(scaled, np.round(scaled)), f"case {c['id']}: off-grid output"
 
 
 if __name__ == "__main__":

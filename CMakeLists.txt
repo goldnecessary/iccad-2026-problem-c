@@ -18,8 +18,11 @@ find_package(pybind11 CONFIG REQUIRED)
 
 # Pure C++ core (no Python dependency) so it can also back a standalone CLI / tests.
 add_library(fp_core STATIC
+  src/bstar.cpp
   src/feasibility.cpp
   src/metrics.cpp
+  src/sa.cpp
+  src/shape_model.cpp
   src/shapes.cpp
   src/shelf_packer.cpp
   src/solver.cpp)

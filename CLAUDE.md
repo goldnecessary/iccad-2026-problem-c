@@ -60,12 +60,24 @@ rejection.** The search only visits states with V = 0 (or a constant unavoidable
 - **Groups -> islands (HB*-tree idea).** Each group (cluster_id) is packed by its own
   sub-B*-tree, then treated as one rigid node in an LB or RT tree. Contour nodes expose
   the island's irregular profile to neighbors.
-- **Grouping is HARD via DSU rejection.** After each move, check connectivity with a
-  disjoint-set (union-find): union two members whenever they share an edge of nonzero
-  length (epsilon for floats; corner-only contact does NOT connect, matching the
-  evaluator). Reject any move that leaves a group with > 1 component. The initial
-  solution must be connected. (Plain B*-tree packing does not guarantee connectivity:
-  e.g. a left child landing on the floor next to a raised parent, so the check is needed.)
+- **Grouping is HARD by construction (lower-contour clamp).** Plain B*-tree packing of an
+  island can disconnect in exactly one way: a left child (right-adjacent) dropping to the
+  empty island floor beside a raised parent (right children always rest on a member;
+  left children resting on a nonzero contour do too). Rule for a left child:
+  `y = top_contour(x, x+w); if (y == island_floor && h <= parent.y) y = parent.y;`
+  i.e. never let it float free below its parent. By induction every island is connected,
+  so every tree is legal and no move is rejected for grouping. Random-tree test
+  (`analysis/clamp_experiment.py`, 20k trees per size): standard packing disconnects 4% / 10% / 13% /
+  17% of islands of size 3 / 5 / 7 / 10; clamp 0. Best-of-300 whitespace unchanged
+  (0.116 vs 0.116 at size 5, 0.229 vs 0.231 at size 10).
+- **DSU is an assertion, plus a guard on paths the proof does not cover.** The proof
+  assumes an island is packed in isolation from its root and then moved rigidly
+  (translate / mirror). Anything that moves individual members afterwards (shifting an
+  anchored island's members around obstacles, the corner-pinned member of a TL/BR
+  island) must either apply the same clamp logic or be DSU-checked/rejected. Simplest:
+  make the anchored member the island root, so the island is still packed from its root.
+  Connectivity follows the evaluator EXACTLY (`edge_connected`, no epsilon; corner-only
+  contact does not connect).
 - **Boundary is HARD by construction.** L/B-coded blocks go on LB-tree boundary
   branches, R/T-coded on RT-tree boundary branches. Boundary members inside islands
   must sit on the island's outer profile, with the island on the matching branch.
@@ -75,6 +87,21 @@ rejection.** The search only visits states with V = 0 (or a constant unavoidable
   and both trees pack around them like preplaced blocks. A cluster containing one
   becomes a corner-anchored island (~20% of TL / ~24% of BR blocks are in a cluster).
   BL / TR corner blocks are simply the LB / RT tree roots (≤ 1 per corner code per case).
+- **A group is never split across trees.** Placement by the sides the group needs
+  (360 validation clusters):
+  | needs | clusters | placement |
+  |---|---|---|
+  | none | 96 | either tree (moving an island between trees is an SA move) |
+  | L / B / LB | 45 / 34 / 21 | LB tree (an LB island is the LB root) |
+  | R / T / RT | 40 / 30 / 36 | RT tree (an RT island is the RT root) |
+  | LT / RB | 28 / 29 | corner-anchored obstacle island at TL / BR (like TL/BR blocks) |
+  | T+B | 1 | special case | 
+  | L+R | 0 | - |
+  LT/RB islands are packed in the corner's frame (e.g. mirrored in y for TL) so L members
+  land in the island's x = 0 column and T members in its top row; the corner block, if in
+  the group (20/28 LT, 24/29 RB), is the island root. 57 corner-obstacle islands (~0.6 per
+  case, up to 10 blocks) eat into the LB left column / RT top row: measure the overhead in
+  milestone 4; splitting such islands across trees (with a DSU check) is the fallback.
 - **Preplaced blocks:** fixed blockages that packing routes around (MP-tree style:
   shift a colliding block until clear; shift along the boundary so contact is kept).
   An island containing one is anchored (PARSAC-style anchored nodes).
@@ -85,8 +112,8 @@ rejection.** The search only visits states with V = 0 (or a constant unavoidable
 
 ### Search
 - SA moves: move/swap nodes (within and across sub-trees), reshape soft blocks,
-  mirror islands, intra-island moves. Reject moves that break grouping (DSU) or
-  boundary placement rules.
+  mirror islands, intra-island moves. Grouping needs no rejection (clamp); reject only
+  moves that break boundary placement rules (and DSU-guarded paths, see above).
 - **SA cost = wirelength + area only**, normalized by proxies, because `solve()` never
   sees the baseline: e.g. `HPWL / H_ref + λ · Area / Σa` (H_ref from the initial
   solution). No violation terms, no exp, no runtime factor (runtime is controlled by the
@@ -107,14 +134,17 @@ low temperature it is never accepted; shrink/expand would also be asymmetric.
   (codes 4, 5, 6) pins H to its y + h. The loop adjusts only free dimensions.
   Preplaced blocks with no code or with L/B codes (always at x = 0 / y = 0) pin nothing.
 
-### Special cases (all involve preplaced blocks WITH boundary codes, except the last)
+### Special cases (first three involve preplaced blocks WITH boundary codes)
 | issue | validation cases | handling |
 |---|---|---|
 | R-coded preplaced block pins W / T-coded pins H | 29 W, 28 H | adjust only the free dimension |
 | Both W and H pinned | 9 (4 of the top-24: k = 90, 109, 110, 120) | brute force: run (a) pinned outline and (b) expanded outline accepting 1 violation; keep the better. Whitespace inside the pinned W×H is 1–4%; case 31 is −0.6% (cannot fit even with 1% soft shrink) |
 | Two preplaced R (or T) blocks with different edges | 4 (3 R, 1 T) | pin to the outer edge (max); the other is 1 unavoidable, constant violation |
 | Cluster needing both T and B (not preplaced) | 1 (case 0, k = 21, codes TR + B) | brute force: drop the T or the B requirement; keep the better |
-None of these require changing the DSU rejection.
+| Two-sided cluster (LB/RB/LT/RT) whose corner is held by a corner-coded block OUTSIDE the cluster | 21 of 114 two-sided clusters, in 18 cases (4 of the top-24); + 2 cases where two clusters need the same corner | the island must wrap around the corner block or give up one side. **Decided: accept the violation for now** = the members needing the given-up side (give up the side with fewer: 1 member in 20 of 21 clusters, 2 in one; ≈ ×1.03 each on large cases). Later: put the outside corner block in the island's sub-tree as a pseudo-member root (DSU-guard that island, since real members must connect without it) |
+Common case: in the other 92 two-sided clusters (81%) the corner block is IN the cluster
+→ it is the island root, and the island is corner-anchored. None of these special cases
+require move rejection for grouping.
 
 ### Safety
 - Track the best FEASIBLE solution throughout the run.
@@ -172,8 +202,9 @@ Reproduce with `.venv/bin/python analysis/validation_stats.py`. GT = ground-trut
    obstacles, and islands that cannot wrap around other blocks all add dead space,
    measured against a ~3% GT whitespace target. Worst on the heavily weighted large
    cases; cannot be tuned away. Fully pinned outlines (9 cases) leave only 1–4% slack.
-4. **Search-space connectivity under hard rejection.** Rejecting grouping/boundary-
-   breaking moves may trap SA; watch acceptance rates and add compound moves if needed.
+4. **Search-space connectivity under hard rejection.** Grouping no longer rejects (clamp),
+   but rejecting boundary-breaking moves may still trap SA; watch acceptance rates and
+   add compound moves if needed.
 5. Move-set balance across island / sub-tree / shape / mirror moves.
 6. Contour bookkeeping for islands (bottom profile needed in RT-packed sub-trees).
 7. Runtime (counts via RF), especially on large cases.
@@ -193,6 +224,14 @@ Reproduce with `.venv/bin/python analysis/validation_stats.py`. GT = ground-trut
   grouping connectivity is EXACT in the evaluator (shapely union): a 1e-12 gap
   disconnects. Packers must produce bit-identical abutment coordinates
   (e.g. child.x = parent.x + parent.w, computed once); `edge_connected` uses no epsilon.
+- **All coordinates and dimensions on a dyadic grid (multiples of 2^-10).** Translating a
+  packed island by dx breaks bit-exact abutment in 12.5% of cases with arbitrary floats
+  ((A.x + dx) + A.w != (A.x + A.w) + dx), and in 0% on a 2^-10 grid, where additions,
+  translations and mirroring (X - x - w) are exact. All inputs are integers (areas,
+  fixed/preplaced dims, preplaced x/y, pins: 0 non-integers in 100 cases), so only soft
+  blocks need care: pick w on the grid, round h = area/w to the grid (~1e-5 relative
+  error, far below the 1% tolerance; combine with the 0.991 x target sizing).
+  Never build with `-ffast-math`.
 
 ## Immediate next steps
 1. ~~Validation-set statistics~~ — done (`analysis/`, summarized above).
@@ -206,7 +245,29 @@ Reproduce with `.venv/bin/python analysis/validation_stats.py`. GT = ground-trut
    rule fuzzed against shapely (20k layouts). Timing on k = 120: HPWL ~50 µs (b2b nets
    ~ complete graph: 7056 of 7140 pairs), violations ~5 µs, feasibility ~20 µs.
    → Plan incremental HPWL for SA runtime.
-4. Minimal prototype (LB + RT trees, islands, DSU rejection, corner anchors, no tuning).
+4. Prototype, in measurable milestones (decided defaults: original B*-tree child roles,
+   left = right-adjacent / right = above; RT tree = LB packing in a frame mirrored in both
+   axes; boundary members on root chains: right-chain = x = 0 column, left-chain = y = 0
+   row, which preorder packing preserves):
+   M1. ~~LB tree only, single blocks, hard constraints (preplaced as obstacles, fixed
+       shapes), shared MIB shape, free height, SA on area + HPWL~~ — done (`src/bstar.*`,
+       `src/sa.*`, `src/shape_model.*`, `src/grid.hpp`). 100/100 feasible, all output on
+       the 2^-10 grid. Top-24 means (quality = 1 + 0.5(HPWL gap + area gap)):
+       | moves/block | quality | HPWL gap | area gap | s/case |
+       |---|---|---|---|---|
+       | 400 (default) | 1.70 | 1.17 | 0.23 | 2.2 |
+       | 1600 | 1.52 | 0.90 | 0.14 | 8 |
+       | 6400 | 1.40 | 0.69 | 0.10 | 32 |
+       Not converged: quality keeps improving with budget (~45 µs/move) → move speed
+       (incremental HPWL / packing) pays off directly. HPWL gap is mostly b2b (p2b is
+       only ~5% of baseline HPWL). Main defect: with free height the SA drifts into strip
+       layouts (our W/H 0.04–7.9 vs GT 0.49–0.80; soft blocks tile a column at low area
+       but HPWL explodes): extreme-aspect cases have HPWL gap 0.9–1.9 vs 0.3–0.6 for
+       near-GT aspect. The M2 outline loop is the fix.
+   M2. RT tree + outline loop (pinned dimensions).
+   M3. Boundary chains for single blocks; TL/BR corner obstacles.
+   M4. Islands (clamp, corner anchoring).
+   M5. Preplaced/anchored islands, remaining special cases.
    Measure the area gap vs. baseline on the largest validation cases before adding
    more machinery.
 
