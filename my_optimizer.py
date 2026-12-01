@@ -64,12 +64,18 @@ class MyOptimizer(FloorplanOptimizer):
     """Named `MyOptimizer` so the evaluator's name-based fallback finds it even when
     `issubclass` fails (the evaluator runs as __main__, a different class object)."""
 
-    def __init__(self, verbose: bool = False, seed: int = 0, moves_per_block: float = 400.0,
-                 time_limit: float = 0.0):
+    def __init__(self, verbose: bool = False, **options):
+        """Keyword options set fields of fpcore.SolveOptions (seed, moves_per_block,
+        time_limit, mode, aspect, init_whitespace, phases, penalty)."""
         super().__init__(verbose)
-        self.seed = seed
-        self.moves_per_block = moves_per_block
-        self.time_limit = time_limit
+        self.options = fpcore.SolveOptions()
+        self.options.verbose = verbose
+        for k, v in options.items():
+            if k == "mode" and isinstance(v, str):
+                v = getattr(fpcore.PackMode, v.upper())
+            if not hasattr(self.options, k):
+                raise TypeError(f"unknown option {k!r}")
+            setattr(self.options, k, v)
 
     def solve(self, block_count: int, area_targets: torch.Tensor,
               b2b_connectivity: torch.Tensor, p2b_connectivity: torch.Tensor,
@@ -78,6 +84,5 @@ class MyOptimizer(FloorplanOptimizer):
               ) -> List[Tuple[float, float, float, float]]:
         prob = make_problem(block_count, area_targets, b2b_connectivity, p2b_connectivity,
                             pins_pos, constraints, target_positions)
-        out = fpcore.solve(prob, seed=self.seed, verbose=self.verbose,
-                           moves_per_block=self.moves_per_block, time_limit=self.time_limit)
+        out = fpcore.solve(prob, self.options)
         return [tuple(map(float, row)) for row in out]

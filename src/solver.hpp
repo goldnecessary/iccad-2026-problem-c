@@ -1,21 +1,20 @@
 // Top-level solver entry point.
 #pragma once
 
-#include <cstdint>
-
 #include "problem.hpp"
+#include "sa.hpp"
 
 namespace fp {
 
-struct SolveOptions {
-    std::uint64_t seed = 0;
-    bool verbose = false;
-    double moves_per_block = 400;  // SA budget (see SAOptions)
-    double time_limit = 0;         // seconds, 0 = none
-};
+using SolveOptions = SAOptions;
 
-// Always returns a placement that passes check_feasibility (falls back to the shelf
-// packer, then stack_fallback, if the main method ever produces an infeasible result).
-Placement solve(const Problem& p, const SolveOptions& opt = {});
+// Full result (placement, tree membership, outline log). The placement always passes
+// check_feasibility: if annealing finds no feasible state (or produces an infeasible one,
+// which would be a bug), it falls back to the shelf packer, then stack_fallback.
+SAResult solve_detailed(const Problem& p, const SolveOptions& opt = {});
+
+inline Placement solve(const Problem& p, const SolveOptions& opt = {}) {
+    return solve_detailed(p, opt).placement;
+}
 
 }  // namespace fp

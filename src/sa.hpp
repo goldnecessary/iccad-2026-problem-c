@@ -1,30 +1,60 @@
-// Simulated annealing over a single LB B*-tree (milestone 1).
+// Fixed-outline simulated annealing over an LB (+ optional RT) B*-tree forest, driven by
+// an outer outline loop (milestone 2).
+//
+// Outline loop: SA runs in phases at a fixed outline W x H. A phase succeeds if it reaches
+// a state with no overflow / overlap. The outline area is then bisected between the
+// smallest feasible and the largest infeasible area seen (x0.96 / x1.05 until bracketed).
+// Pinned dimensions (preplaced R/T-coded blocks) are kept; aspect applies to free ones.
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 #include "problem.hpp"
 
 namespace fp {
 
+enum class PackMode : int {
+    kLBOnly = 0,      // one tree packed toward (0,0) (control)
+    kOverlap = 1,     // LB + RT packed independently; LB/RT overlap penalized
+    kSequential = 2,  // RT packed first; LB packs around RT blocks as obstacles
+};
+
 struct SAOptions {
     std::uint64_t seed = 0;
-    double moves_per_block = 400;  // total move budget = moves_per_block * #movable blocks
+    double moves_per_block = 400;  // total budget = moves_per_block * #movable blocks
     double time_limit = 0;         // seconds; 0 = no limit
     bool verbose = false;
+    PackMode mode = PackMode::kOverlap;
+    double aspect = 1.0;           // target W/H for free dimensions
+    double init_whitespace = 0.15; // initial outline area = (1 + ws) * sum of block areas
+    int phases = 14;               // outline steps
+    double penalty = 10.0;         // weight of (overflow + overlap area) / area_ref
+};
+
+struct PhaseLog {
+    double w = 0, h = 0;
+    bool feasible = false;
+    double best_hpwl = 0;  // best feasible HPWL in the phase (0 if none)
+    double min_violation = 0;  // smallest (overflow + overlap) area reached in the phase
 };
 
 struct SAStats {
-    long moves = 0, accepted = 0, stages = 0;
+    long moves = 0, accepted = 0;
     double t0 = 0, seconds = 0;
-    double init_hpwl = 0, init_area = 0, best_hpwl = 0, best_area = 0;
+    double best_hpwl = 0, best_area = 0;
+    bool found_feasible = false;
+    std::vector<PhaseLog> phases;
 };
 
 struct SAResult {
-    Placement placement;
+    Placement placement;          // best feasible placement (empty if none found)
+    std::vector<int> tree_of;     // per block: 0 = LB, 1 = RT, -1 = preplaced
     SAStats stats;
+    Placement last_state;         // diagnostics: final SA state (may be infeasible)
+    double last_w = 0, last_h = 0;
 };
 
-SAResult anneal_lb(const Problem& p, const SAOptions& opt);
+SAResult anneal(const Problem& p, const SAOptions& opt);
 
 }  // namespace fp

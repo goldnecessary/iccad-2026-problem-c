@@ -134,20 +134,68 @@ PYBIND11_MODULE(fpcore, m) {
         .def_property_readonly("num_p2b", [](const fp::Problem& p) { return p.p2b.size(); })
         .def_property_readonly("num_pins", [](const fp::Problem& p) { return p.pins.size(); });
 
+    py::enum_<fp::PackMode>(m, "PackMode")
+        .value("LB_ONLY", fp::PackMode::kLBOnly)
+        .value("OVERLAP", fp::PackMode::kOverlap)
+        .value("SEQUENTIAL", fp::PackMode::kSequential);
+
+    py::class_<fp::SolveOptions>(m, "SolveOptions")
+        .def(py::init<>())
+        .def_readwrite("seed", &fp::SolveOptions::seed)
+        .def_readwrite("moves_per_block", &fp::SolveOptions::moves_per_block)
+        .def_readwrite("time_limit", &fp::SolveOptions::time_limit)
+        .def_readwrite("verbose", &fp::SolveOptions::verbose)
+        .def_readwrite("mode", &fp::SolveOptions::mode)
+        .def_readwrite("aspect", &fp::SolveOptions::aspect)
+        .def_readwrite("init_whitespace", &fp::SolveOptions::init_whitespace)
+        .def_readwrite("phases", &fp::SolveOptions::phases)
+        .def_readwrite("penalty", &fp::SolveOptions::penalty);
+
     m.def(
         "solve",
-        [](const fp::Problem& p, std::uint64_t seed, bool verbose, double moves_per_block,
-           double time_limit) {
+        [](const fp::Problem& p, const fp::SolveOptions& opt) {
             fp::Placement pl;
             {
                 py::gil_scoped_release release;
-                pl = fp::solve(p, fp::SolveOptions{seed, verbose, moves_per_block, time_limit});
+                pl = fp::solve(p, opt);
             }
             return to_array(pl);
         },
-        py::arg("problem"), py::arg("seed") = 0, py::arg("verbose") = false,
-        py::arg("moves_per_block") = 400.0, py::arg("time_limit") = 0.0,
+        py::arg("problem"), py::arg("options") = fp::SolveOptions{},
         "Return an [n, 4] array of (x, y, w, h).");
+
+    m.def(
+        "solve_detailed",
+        [](const fp::Problem& p, const fp::SolveOptions& opt) {
+            fp::SAResult r;
+            {
+                py::gil_scoped_release release;
+                r = fp::solve_detailed(p, opt);
+            }
+            py::list phases;
+            for (const auto& ph : r.stats.phases) {
+                py::dict d;
+                d["w"] = ph.w;
+                d["h"] = ph.h;
+                d["feasible"] = ph.feasible;
+                d["best_hpwl"] = ph.best_hpwl;
+                d["min_violation"] = ph.min_violation;
+                phases.append(d);
+            }
+            py::dict d;
+            d["positions"] = to_array(r.placement);
+            d["tree_of"] = r.tree_of;
+            d["phases"] = phases;
+            d["found_feasible"] = r.stats.found_feasible;
+            d["last_state"] = to_array(r.last_state);
+            d["last_outline"] = py::make_tuple(r.last_w, r.last_h);
+            d["moves"] = r.stats.moves;
+            d["accepted"] = r.stats.accepted;
+            d["seconds"] = r.stats.seconds;
+            return d;
+        },
+        py::arg("problem"), py::arg("options") = fp::SolveOptions{},
+        "Like solve, plus tree membership (0 LB, 1 RT, -1 preplaced) and the outline log.");
 
     m.def(
         "check_feasibility",

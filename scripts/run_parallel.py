@@ -42,6 +42,11 @@ def main():
     ap.add_argument("--moves-per-block", type=float, default=400.0)
     ap.add_argument("--time-limit", type=float, default=0.0)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--mode", default="overlap", choices=["lb_only", "overlap", "sequential"])
+    ap.add_argument("--aspect", type=float, default=1.0)
+    ap.add_argument("--phases", type=int, default=14)
+    ap.add_argument("--penalty", type=float, default=10.0)
+    ap.add_argument("--init-whitespace", type=float, default=0.15)
     ap.add_argument("--threads", type=int, default=os.cpu_count())
     ap.add_argument("--label", default="run")
     ap.add_argument("--verbose", action="store_true")
@@ -49,19 +54,25 @@ def main():
 
     cases = load_cases()
     ids = parse_cases(args.cases, len(cases))
-    opt = mo.MyOptimizer(verbose=args.verbose, seed=args.seed,
-                         moves_per_block=args.moves_per_block, time_limit=args.time_limit)
+    opt = mo.MyOptimizer(verbose=args.verbose, seed=args.seed, moves_per_block=args.moves_per_block,
+                         time_limit=args.time_limit, mode=args.mode, aspect=args.aspect,
+                         phases=args.phases, penalty=args.penalty,
+                         init_whitespace=args.init_whitespace)
 
     def work(i):
         c = cases[i]
         t = time.perf_counter()
-        pos = opt.solve(c["k"], c["area"], c["b2b"], c["p2b"], c["pins"], c["cons"], c["target"])
+        prob = mo.make_problem(c["k"], c["area"], c["b2b"], c["p2b"], c["pins"], c["cons"], c["target"])
+        det = mo.fpcore.solve_detailed(prob, opt.options)
+        pos = [tuple(map(float, row)) for row in det["positions"]]
         rt = time.perf_counter() - t
         m = official(c, pos)
         return dict(test_id=i, block_count=c["k"], is_feasible=m.is_feasible,
                     hpwl_gap=m.hpwl_gap, area_gap=m.area_gap,
                     violations_relative=m.violations_relative, runtime_seconds=rt,
-                    cost=m.cost, boundary_violations=m.boundary_violations,
+                    cost=m.cost, found_feasible=det["found_feasible"],
+                    phases=det["phases"], tree_of=list(det["tree_of"]),
+                    boundary_violations=m.boundary_violations,
                     grouping_violations=m.grouping_violations, mib_violations=m.mib_violations,
                     positions=[list(p) for p in pos])
 
@@ -80,6 +91,9 @@ def main():
     path.write_text(json.dumps(out, indent=1))
     (ROOT / "results" / "latest_results.json").write_text(json.dumps(out, indent=1))
     summarize_results.main(str(path))
+    fb = [r["test_id"] for r in results if not r["found_feasible"]]
+    if fb:
+        print(f"WARNING: no feasible outline in the main search (fallback used): cases {fb}")
     print(f"wall time {wall:.1f}s on {args.threads} threads")
 
 

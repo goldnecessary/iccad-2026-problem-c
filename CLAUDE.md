@@ -264,7 +264,31 @@ Reproduce with `.venv/bin/python analysis/validation_stats.py`. GT = ground-trut
        layouts (our W/H 0.04–7.9 vs GT 0.49–0.80; soft blocks tile a column at low area
        but HPWL explodes): extreme-aspect cases have HPWL gap 0.9–1.9 vs 0.3–0.6 for
        near-GT aspect. The M2 outline loop is the fix.
-   M2. RT tree + outline loop (pinned dimensions).
+   M2. RT tree + outline loop (pinned dimensions) — implemented (`src/sa.*` `Annealer`,
+       B*-tree forest in `src/bstar.*`, `PackMode` LB_ONLY / OVERLAP / SEQUENTIAL,
+       `scripts/viz.py` viewer, `fpcore.solve_detailed` for diagnostics). Outline loop:
+       14 SA phases at fixed W x H; area bisected between smallest feasible / largest
+       infeasible (x0.96 / x1.05 until bracketed). Phase cost = HPWL/H_ref + area/A_ref +
+       mu * (overflow + LB/RT overlap)/A_ref, with mu ramping x8 within a phase and doubling
+       after a failed phase (HPWL rewards LB/RT overlap, so a fixed mu=10 got stuck infeasible).
+       Obstacles: right children (vertical stacks) are raised; root / left children
+       (horizontal chains) shift right OR raise, whichever displaces less (raise-only cannot
+       get a row past a tall obstacle; shift-only pushes tall bottom-row blocks past every
+       overhead obstacle). Outline clamping: when one side hits its lower bound the other
+       gets A / bound (clamping one side alone inflated the area and stalled the loop).
+       **Seam experiment** (top-24; LB_ONLY = control with the same loop):
+       | mode | area gap @1600, 3 seeds (mean) | area gap @6400 (median) | HPWL gap @6400 |
+       |---|---|---|---|
+       | LB only | 0.122 / 0.134 / 0.126 (0.127) | 0.066 (0.051) | 0.90 |
+       | LB + RT, overlap | 0.141 / 0.166 / 0.157 (0.155) | 0.082 (0.079) | 0.94 |
+       | LB + RT, sequential | – | 0.111 (0.108) | 0.96 |
+       **The seam costs ~+2.8 area-gap points at 1600 moves/block and ~+1.6 at 6400**
+       (≈ ×1.01 on cost, less than one soft violation ≈ ×1.034); it shrinks with budget.
+       OVERLAP is the mode to keep; SEQUENTIAL is worse. LB_ONLY occasionally finds no
+       feasible outline (single tree has nothing forcing it to use the width; falls back).
+       Bigger lever now: HPWL gap ~0.9 (≈ 0.45 of quality) — worse than M1 free height
+       (0.69 @6400), so the outline loop / penalty schedule costs HPWL. Investigate before
+       or alongside M3 (phase budget split, reheat, penalty schedule, move speed).
    M3. Boundary chains for single blocks; TL/BR corner obstacles.
    M4. Islands (clamp, corner anchoring).
    M5. Preplaced/anchored islands, remaining special cases.
