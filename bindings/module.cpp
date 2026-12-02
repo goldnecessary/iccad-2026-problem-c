@@ -155,7 +155,8 @@ PYBIND11_MODULE(fpcore, m) {
         .def_readwrite("reheat_on_fail", &fp::SolveOptions::reheat_on_fail)
         .def_readwrite("area_weight", &fp::SolveOptions::area_weight)
         .def_readwrite("continuous_schedule", &fp::SolveOptions::continuous_schedule)
-        .def_readwrite("t_final", &fp::SolveOptions::t_final);
+        .def_readwrite("t_final", &fp::SolveOptions::t_final)
+        .def_readwrite("enforce_boundary", &fp::SolveOptions::enforce_boundary);
 
     m.def(
         "solve",
@@ -196,6 +197,7 @@ PYBIND11_MODULE(fpcore, m) {
             d["last_state"] = to_array(r.last_state);
             d["last_outline"] = py::make_tuple(r.last_w, r.last_h);
             d["moves"] = r.stats.moves;
+            d["req_rejects"] = r.stats.req_rejects;
             d["accepted"] = r.stats.accepted;
             d["seconds"] = r.stats.seconds;
             return d;

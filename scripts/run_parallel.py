@@ -53,6 +53,7 @@ def main():
     ap.add_argument("--area-weight", type=float, default=1.0)
     ap.add_argument("--continuous", action="store_true", help="one cooling schedule across phases")
     ap.add_argument("--t-final", type=float, default=1e-4)
+    ap.add_argument("--no-boundary", action="store_true", help="M2 behavior: ignore boundary codes")
     ap.add_argument("--threads", type=int, default=os.cpu_count())
     ap.add_argument("--label", default="run")
     ap.add_argument("--verbose", action="store_true")
@@ -66,7 +67,8 @@ def main():
                          init_whitespace=args.init_whitespace, penalty_ramp=args.penalty_ramp,
                          reheat=args.reheat, reheat_on_fail=args.reheat_on_fail,
                          area_weight=args.area_weight,
-                         continuous_schedule=args.continuous, t_final=args.t_final)
+                         continuous_schedule=args.continuous, t_final=args.t_final,
+                         enforce_boundary=not args.no_boundary)
 
     def work(i):
         c = cases[i]
@@ -79,7 +81,7 @@ def main():
         return dict(test_id=i, block_count=c["k"], is_feasible=m.is_feasible,
                     hpwl_gap=m.hpwl_gap, area_gap=m.area_gap,
                     violations_relative=m.violations_relative, runtime_seconds=rt,
-                    cost=m.cost, found_feasible=det["found_feasible"],
+                    cost=m.cost, found_feasible=det["found_feasible"], req_rejects=det["req_rejects"],
                     phases=det["phases"], tree_of=list(det["tree_of"]),
                     boundary_violations=m.boundary_violations,
                     grouping_violations=m.grouping_violations, mib_violations=m.mib_violations,
@@ -100,6 +102,9 @@ def main():
     path.write_text(json.dumps(out, indent=1))
     (ROOT / "results" / "latest_results.json").write_text(json.dumps(out, indent=1))
     summarize_results.main(str(path))
+    bad = [r["test_id"] for r in results if r["req_rejects"]]
+    if bad:
+        print(f"BUG: boundary-requirement rejections in cases {bad}")
     fb = [r["test_id"] for r in results if not r["found_feasible"]]
     if fb:
         print(f"WARNING: no feasible outline in the main search (fallback used): cases {fb}")

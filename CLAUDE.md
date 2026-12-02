@@ -307,7 +307,32 @@ Reproduce with `.venv/bin/python analysis/validation_stats.py`. GT = ground-trut
        (~0.6 @1600, ~0.5 @6400) is not a hyperparameter problem: next levers are net-aware
        moves (insert a block next to a strongly connected neighbor), move speed
        (incremental HPWL), and a connectivity-driven initial tree.
-   M3. Boundary chains for single blocks; TL/BR corner obstacles.
+   M3. ~~Boundary chains for single blocks; TL/BR corner obstacles~~ — done
+       (`Annealer` requirements in `src/sa.cpp`; `detach` / `attach` / `slot_info` in
+       `src/bstar.*`). L → LB root's right-chain (x = 0 column), B → LB left-chain (y = 0
+       row), R / T → the same chains of the RT tree (mirrored), BL / TR → the roots (locked),
+       TL / BR → pinned to the outline corners as obstacles for both trees. Moves keep every
+       requirement by construction: a constrained block is only reinserted under a node of
+       its chain (row: as left child, column: as right child); swaps only pair slots both
+       blocks accept; push-down (`detach`) never takes another block off a chain. A
+       post-move check undoes any violation (counted as `req_rejects`, always 0 so far).
+       Packing fixes found on the way:
+       - Column nodes (root's right-chain) get x = 0, not parent.x, so a root shifted
+         right past an obstacle no longer drags the whole L column off the edge.
+       - The root raises over obstacles (keeps the column) unless it must keep the floor;
+         B / T / BL / TR blocks never get raised, only shifted (`keep_floor`).
+       - A pinned TL / BR block that collides with a preplaced block slides along one edge
+         (TL down along x = 0, BR up along x = W) instead of overlapping it (case 12: a
+         preplaced block near the BR corner made every outline infeasible).
+       - Residual boundary violations (structural conflicts) are priced in the SA cost and
+         in the final outline choice at the official rate, ~4/N_soft each, measured against
+         the outline (measuring against the bbox made the term noisy and hurt badly).
+       Results, all 100 cases @1600 moves/block (seeds 0 / 1): total score 2.19 / 2.20
+       (6.81 before M3), quality 1.22, V_rel 0.25 (now almost all grouping: ~1100 grouping vs
+       ~26 boundary violations). Remaining boundary violations are conflicts with preplaced
+       blocks: 13 preplaced (pins released when a fully pinned outline does not fit,
+       conflicting R/T edges) + 13 movable corner blocks (TL/BR slid, BL root shifted past a
+       preplaced block on the left edge).
    M4. Islands (clamp, corner anchoring).
    M5. Preplaced/anchored islands, remaining special cases.
    Measure the area gap vs. baseline on the largest validation cases before adding

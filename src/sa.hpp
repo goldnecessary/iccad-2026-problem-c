@@ -36,6 +36,7 @@ struct SAOptions {
     bool continuous_schedule = false;  // one t0 -> t_final schedule across phases (no reheat)
     double t_final = 1e-4;         // final temperature, x t0
     double area_weight = 1.0;      // weight of area / area_ref in the SA cost (0 = ignore)
+    bool enforce_boundary = true;  // boundary chains + corner pinning (two-tree modes only)
 };
 
 struct PhaseLog {
@@ -50,12 +51,13 @@ struct SAStats {
     double t0 = 0, seconds = 0;
     double best_hpwl = 0, best_area = 0;
     bool found_feasible = false;
+    long req_rejects = 0;  // moves undone because a boundary requirement broke (bug if > 0)
     std::vector<PhaseLog> phases;
 };
 
 struct SAResult {
     Placement placement;          // best feasible placement (empty if none found)
-    std::vector<int> tree_of;     // per block: 0 = LB, 1 = RT, -1 = preplaced
+    std::vector<int> tree_of;     // per block: 0 = LB, 1 = RT, 2 = corner-pinned, -1 = preplaced
     SAStats stats;
     Placement last_state;         // diagnostics: final SA state (may be infeasible)
     double last_w = 0, last_h = 0;
