@@ -1,0 +1,49 @@
+// Requirement-preserving construction and perturbation of B*-trees.
+//
+// A requirement says where a slot's content (a block, an island, or an island member) may
+// sit: in which tree, and whether it must be on the root's left-chain ("row": the frame's
+// y = 0 row) and/or right-chain ("col": the frame's x = 0 column). Row + col = the root,
+// which never moves (locked). Moves keep every requirement by construction:
+//   - a constrained content is only reinserted under a node of its chain (row: as left
+//     child of a row node; col: as right child of a column node);
+//   - swaps only pair slots that both contents accept;
+//   - BStarTree::detach never takes another content off a chain.
+#pragma once
+
+#include <vector>
+
+#include "bstar.hpp"
+#include "rng.hpp"
+
+namespace fp {
+
+struct Req {
+    int tree = -1;     // required tree index, -1 = any
+    bool row = false;  // on the root's left-chain (frame y = 0)
+    bool col = false;  // on the root's right-chain (frame x = 0)
+    bool locked() const { return row && col; }  // = the root of `tree`
+};
+
+bool fits(const Req& r, const BStarTree::SlotInfo& s);
+bool can_host(const Req& r, const BStarTree::SlotInfo& host);
+
+class TreeMover {
+public:
+    // Build `tree` over contents (ids index into `req`), `n_trees` roots. A locked content
+    // of tree t becomes its root; otherwise any content allowed in t.
+    void build(BStarTree& tree, const std::vector<int>& contents, int n_trees,
+               const std::vector<Req>& req, Rng& rng);
+    // Random requirement-preserving swap / move. Return false if nothing changed.
+    bool swap(BStarTree& tree, const std::vector<Req>& req, Rng& rng);
+    bool move(BStarTree& tree, const std::vector<Req>& req, Rng& rng);
+    // Safety net: does every slot satisfy its content's requirement?
+    bool all_fit(const BStarTree& tree, const std::vector<Req>& req);
+
+private:
+    int random_unlocked_slot(const BStarTree& tree, const std::vector<Req>& req, Rng& rng);
+    bool insert_as_left(const Req& r, Rng& rng) const { return r.row ? true : r.col ? false : rng.coin(); }
+    std::vector<BStarTree::SlotInfo> slots_;
+    std::vector<int> cand_;
+};
+
+}  // namespace fp

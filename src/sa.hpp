@@ -37,6 +37,7 @@ struct SAOptions {
     double t_final = 1e-4;         // final temperature, x t0
     double area_weight = 1.0;      // weight of area / area_ref in the SA cost (0 = ignore)
     bool enforce_boundary = true;  // boundary chains + corner pinning (two-tree modes only)
+    bool use_islands = true;       // pack each cluster as one rigid island
 };
 
 struct PhaseLog {

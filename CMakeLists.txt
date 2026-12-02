@@ -21,11 +21,13 @@ add_library(fp_core STATIC
   src/bstar.cpp
   src/feasibility.cpp
   src/metrics.cpp
+  src/packing.cpp
   src/sa.cpp
   src/shape_model.cpp
   src/shapes.cpp
   src/shelf_packer.cpp
-  src/solver.cpp)
+  src/solver.cpp
+  src/tree_moves.cpp)
 target_include_directories(fp_core PUBLIC src)
 set_target_properties(fp_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(fp_core PRIVATE -Wall -Wextra -Wpedantic)

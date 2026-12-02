@@ -194,20 +194,24 @@ Reproduce with `.venv/bin/python analysis/validation_stats.py`. GT = ground-trut
 - **Island moves:** mirror is legal for movable islands; rotation is blocked for the
   ~54% containing a non-square fixed block.
 
-## Known problems (priority order)
-1. **Boundary-aware island packing** (new; affects 73% of clusters, 32% need a corner).
-2. **Preplaced blocks / anchored islands.** Common (~0.7 clusters/case contain one);
-   shifting a block around a blockage must keep its boundary contact.
-3. **Structural area overhead.** Island side-pockets, the LB/RT seam, corner-anchored
-   obstacles, and islands that cannot wrap around other blocks all add dead space,
-   measured against a ~3% GT whitespace target. Worst on the heavily weighted large
-   cases; cannot be tuned away. Fully pinned outlines (9 cases) leave only 1–4% slack.
-4. **Search-space connectivity under hard rejection.** Grouping no longer rejects (clamp),
-   but rejecting boundary-breaking moves may still trap SA; watch acceptance rates and
-   add compound moves if needed.
-5. Move-set balance across island / sub-tree / shape / mirror moves.
-6. Contour bookkeeping for islands (bottom profile needed in RT-packed sub-trees).
-7. Runtime (counts via RF), especially on large cases.
+## Known problems (priority order, as of M4)
+Current standing (all 100 cases @1600 moves/block): score ~1.40, quality ~1.25, V_rel ~0.03.
+1. **Anchored islands (M5).** ~56 grouping violations, all in clusters with a preplaced
+   member (~0.7 clusters/case). Make the preplaced member the island root and pack the
+   island around obstacles (DSU-guarded).
+2. **Rigid islands vs preplaced blocks.** ~33 boundary violations: a root / corner island
+   colliding with a preplaced block in its footprint shifts as a whole and its edge members
+   lose contact. Same fix as 1 (obstacle-aware packing for islands with known positions).
+3. **HPWL gap (~0.42 top-24).** Largest remaining quality term. Next levers: net-aware moves
+   (insert next to a strongly connected neighbor), incremental HPWL (more moves per second;
+   quality still improves with budget), connectivity-driven initial trees.
+4. **Area gap (~0.22 top-24 vs ~0.03 GT whitespace).** Sources: LB/RT seam (~+0.02–0.03),
+   island pockets (~+0.03 quality incl. HPWL), corner obstacles, fully pinned outlines
+   (9 cases, 1–4% slack).
+5. **Structural boundary conflicts (~26 + 22 decided side drops).** Fully pinned outlines
+   (brute-force pinned vs expanded not implemented yet), BL root vs left-edge preplaced,
+   corner blocks sliding around preplaced blocks, corner-conflict clusters.
+6. **Runtime.** ~12 s for k = 120 at 1600 moves/block (RF counts in the real contest).
 (Conflicting constraints are nearly absent; the few that exist are in "Special cases".)
 
 ## Implementation notes
@@ -333,8 +337,31 @@ Reproduce with `.venv/bin/python analysis/validation_stats.py`. GT = ground-trut
        blocks: 13 preplaced (pins released when a fully pinned outline does not fit,
        conflicting R/T edges) + 13 movable corner blocks (TL/BR slid, BL root shifted past a
        preplaced block on the left edge).
-   M4. Islands (clamp, corner anchoring).
-   M5. Preplaced/anchored islands, remaining special cases.
+   M4. ~~Islands (clamp, corner anchoring)~~ — done. Forest contents are items (a block
+       or an island); `src/tree_moves.*` (Req {tree,row,col}, requirement-preserving
+       build / swap / move, shared by forest and island trees); `src/packing.*` (items placed
+       by their member rects, not the bbox, so pockets are usable; frames LB/RT/TL/BR as
+       involutions; `pack_island` with the clamp). Island placement by required sides
+       (table above); inside an island the frame's column side -> island column, row side ->
+       island row; the corner member is the locked island root. Moves: 15% island-internal
+       (swap / move), rest as M3 (30% forest swap, 40% forest move, 30% reshape).
+       Results, all 100 cases @1600 (seeds 0 / 1):
+       | | score | quality | top-24 area / HPWL gap | boundary viol | grouping viol |
+       |---|---|---|---|---|---|
+       | M3 (no islands) | 2.23 / 2.23 | 1.23 | 0.19 / 0.39 | 26 / 24 | 1126 / 1139 |
+       | M4 islands | **1.40 / 1.41** | 1.25 | 0.22 / 0.42 | 73 / 82 | **57 / 55** |
+       Clamp + exact grid verified: clusters WITHOUT a preplaced member are never split
+       (asserted in tests/test_pipeline.py); all remaining grouping violations are clusters
+       with a preplaced member (M5). Island overhead ≈ +0.03 quality.
+       Boundary: 22 island-member violations are the decided side drops; ~33 more come from
+       rigid islands colliding with preplaced blocks inside their footprint (e.g. case 25: a
+       preplaced R block on the right edge forces the RT-root island to shift, so all its R
+       members lose contact). Fix belongs with M5: obstacle-aware island packing for islands
+       whose position is known (root / corner islands; anchored islands), DSU-guarded since
+       obstacles void the clamp proof.
+   M5. Preplaced/anchored islands (preplaced member = island root, obstacle-aware island
+       packing + DSU guard, also for root / corner islands), remaining special cases
+       (fully pinned outline brute force, BL root vs left-edge preplaced).
    Measure the area gap vs. baseline on the largest validation cases before adding
    more machinery.
 

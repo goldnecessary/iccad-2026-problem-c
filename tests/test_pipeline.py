@@ -70,6 +70,15 @@ def test_validation_set_agrees_with_evaluator():
         assert official(c, pos).is_feasible, f"case {c['id']}: evaluator says infeasible"
         scaled = np.array(pos) * 1024  # every coordinate on the 2^-10 grid (exact abutment)
         assert np.array_equal(scaled, np.round(scaled)), f"case {c['id']}: off-grid output"
+        # Islands (clamp + exact grid): a cluster without preplaced members is one component.
+        k = c["k"]
+        cons = c["cons"][:k].numpy().astype(int)
+        P = np.array(pos)
+        for g in set(cons[:, 3][cons[:, 3] > 0]):
+            mem = np.where(cons[:, 3] == g)[0]
+            if len(mem) > 1 and not cons[mem, 1].any():
+                comps = fpcore.group_components(np.ascontiguousarray(P[mem]))
+                assert comps == 1, f"case {c['id']}: cluster {g} split into {comps}"
 
 
 if __name__ == "__main__":

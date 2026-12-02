@@ -2,7 +2,6 @@
 #include <utility>
 
 #include "bstar.hpp"
-#include "feasibility.hpp"
 
 namespace fp {
 
@@ -120,74 +119,6 @@ bool BStarTree::valid() const {
         }
     }
     return count == size();
-}
-
-void pack_tree(const BStarTree& tree, int root, const ShapeModel& shapes,
-               const std::vector<Rect>& obstacles, Placement& out, std::vector<int>* packed,
-               const std::vector<char>& keep_floor) {
-    if (root < 0) return;
-    std::vector<Rect> placed;  // this tree's blocks so far; their tops form the contour
-    struct Item {
-        int slot, parent;
-        bool is_left;
-        bool column;  // on the root's right-chain (the frame's x = 0 column)
-    };
-    std::vector<Item> stack{{root, -1, false, true}};
-    while (!stack.empty()) {
-        const Item it = stack.back();
-        stack.pop_back();
-        const int b = tree.block_at(it.slot);
-        const Shape s = shapes.shape(b);
-
-        double x = 0;
-        if (it.parent >= 0) {
-            const Rect& par = out[tree.block_at(it.parent)];
-            // Column nodes stay at x = 0 even if the root was shifted right past an
-            // obstacle, so L-coded blocks keep their contact (plain B*-tree: x = parent.x).
-            x = it.is_left ? par.x + par.w : (it.column ? 0.0 : par.x);
-        }
-        const auto contour = [&](double x0) {
-            double y = 0;
-            for (const Rect& r : placed)
-                if (r.x < x0 + s.w && r.x2() > x0) y = std::max(y, r.y2());
-            return y;
-        };
-
-        // Obstacle handling. Right children (vertical stacks, e.g. the x = 0 left column)
-        // are RAISED above a colliding obstacle, keeping their x. Left children (horizontal
-        // chains) either shift RIGHT past it or are raised, whichever displaces the block
-        // less (always shifting would push tall bottom-row blocks past every overhead
-        // obstacle, always raising cannot get a row past a tall obstacle); keep_floor blocks
-        // always shift. Each step strictly increases x or y, so the loop terminates.
-        // The root is on both chains; it raises (keeping the x = 0 column of right children
-        // at x = 0) unless it must keep the floor itself. Its left children still shift
-        // along y = 0, so the bottom row survives an obstacle at the corner.
-        const bool must_shift = !keep_floor.empty() && keep_floor[b];
-        const bool horizontal = it.is_left || (it.parent < 0 && must_shift);
-        Rect cand{x, contour(x), s.w, s.h};
-        for (bool moved = true; moved;) {
-            moved = false;
-            for (const Rect& o : obstacles)
-                if (overlaps(cand, o)) {
-                    const double raise = o.y2() - cand.y;
-                    const double shift = o.x2() - cand.x;
-                    if (horizontal && (must_shift || shift < raise)) {
-                        cand.x = o.x2();
-                        cand.y = contour(cand.x);
-                    } else {
-                        cand.y = o.y2();
-                    }
-                    moved = true;
-                }
-        }
-        out[b] = cand;
-        placed.push_back(cand);
-        if (packed) packed->push_back(b);
-
-        const auto& n = tree.node(it.slot);
-        if (n.right >= 0) stack.push_back({n.right, it.slot, false, it.column});
-        if (n.left >= 0) stack.push_back({n.left, it.slot, true, false});  // left subtree first
-    }
 }
 
 }  // namespace fp

@@ -74,15 +74,4 @@ private:
     std::vector<int> roots_;
 };
 
-// Pack the tree rooted at `root` toward (0, 0) of its frame, avoiding `obstacles` (frame
-// coordinates): a block whose contour position collides with one is raised to the
-// obstacle's top until clear. Writes frame-coordinate rects into out[block] and appends
-// the packed blocks to `packed` (if non-null).
-// `keep_floor` (per block, may be empty): such blocks never get raised over an obstacle,
-// only shifted right, so a bottom-row block keeps y = 0 (B / T-coded boundary blocks).
-void pack_tree(const BStarTree& tree, int root, const ShapeModel& shapes,
-               const std::vector<Rect>& obstacles, Placement& out,
-               std::vector<int>* packed = nullptr,
-               const std::vector<char>& keep_floor = {});
-
 }  // namespace fp

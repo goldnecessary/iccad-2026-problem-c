@@ -54,6 +54,7 @@ def main():
     ap.add_argument("--continuous", action="store_true", help="one cooling schedule across phases")
     ap.add_argument("--t-final", type=float, default=1e-4)
     ap.add_argument("--no-boundary", action="store_true", help="M2 behavior: ignore boundary codes")
+    ap.add_argument("--no-islands", action="store_true", help="M3 behavior: clusters as single blocks")
     ap.add_argument("--threads", type=int, default=os.cpu_count())
     ap.add_argument("--label", default="run")
     ap.add_argument("--verbose", action="store_true")
@@ -68,7 +69,7 @@ def main():
                          reheat=args.reheat, reheat_on_fail=args.reheat_on_fail,
                          area_weight=args.area_weight,
                          continuous_schedule=args.continuous, t_final=args.t_final,
-                         enforce_boundary=not args.no_boundary)
+                         enforce_boundary=not args.no_boundary, use_islands=not args.no_islands)
 
     def work(i):
         c = cases[i]
