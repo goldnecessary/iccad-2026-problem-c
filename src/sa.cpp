@@ -186,6 +186,7 @@ public:
         double lo = 0, hi = 0;  // largest infeasible / smallest feasible outline area
         bool last_failed = false;
         bool pins_broken = false;
+        int pinned_failures = 0;
 
         for (int ph = 0; ph < phases; ++ph) {
             // Temperature: one continuous schedule, or per-phase t_hi -> t_final with a
@@ -246,7 +247,10 @@ public:
             } else {
                 penalty_base *= 2;  // failed phase: start the next one with a stronger penalty
                 lo = std::max(lo, A_now);
-                if (w_pin_ > 0 && h_pin_ > 0 && !pins_broken) pins_broken = true;  // allow growth
+                // Fully pinned outline: release a pin (allow growth) only after `pin_patience`
+                // failed phases there; the pinned outline is usually the GT bbox itself.
+                if (w_pin_ > 0 && h_pin_ > 0 && !pins_broken && ++pinned_failures >= opt_.pin_patience)
+                    pins_broken = true;
             }
             if (lo > 0 && hi > 0) A = std::sqrt(lo * hi);
             else if (hi > 0) A = hi * 0.96;

@@ -383,7 +383,14 @@ Current standing (all 100 cases @1600 moves/block): score ~1.40, quality ~1.25, 
           for several edge contacts), choosing per evaluation by violation count (1.418).
           Since splits are now allowed by design, the "plain islands never split" invariant
           is tested with in_place_islands=False (`test_islands_connected`).
-       c. Fully pinned outlines: brute force pinned vs expanded.
+       c. ~~Fully pinned outlines~~ — investigated, no change (option `pin_patience`, default
+          1). The pinned outline gets one phase, fails, then the H pin is released and the
+          outline ends 13–26% taller (e.g. case 99: 306.8 vs pinned 265). Giving the pinned
+          outline more phases does not help: with patience 14 the SA NEVER packs any of the
+          9 cases into the pinned outline (1–4% slack) and everything falls back; patience
+          4–7 wastes budget (seed-dependent blow-ups, scores 2.6 / 5.7 on these 9 cases).
+          Root cause is the general area gap (we need ~15–20% whitespace on large cases),
+          not the pin logic; revisit only once packing is much tighter.
        d. BL root vs a preplaced block on the left edge.
    Measure the area gap vs. baseline on the largest validation cases before adding
    more machinery.
