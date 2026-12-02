@@ -359,9 +359,22 @@ Current standing (all 100 cases @1600 moves/block): score ~1.40, quality ~1.25, 
        members lose contact). Fix belongs with M5: obstacle-aware island packing for islands
        whose position is known (root / corner islands; anchored islands), DSU-guarded since
        obstacles void the clamp proof.
-   M5. Preplaced/anchored islands (preplaced member = island root, obstacle-aware island
-       packing + DSU guard, also for root / corner islands), remaining special cases
-       (fully pinned outline brute force, BL root vs left-edge preplaced).
+   M5. Special cases, one at a time:
+       a. ~~Anchored islands~~ — done. A cluster with a preplaced member becomes an anchored
+          island (preplaced member = locked root at its fixed position, `PackOptions::
+          root_fixed`; members packed with the clamp around obstacles; an obstacle for the
+          trees; orientation = one of LB/RT/TL/BR frames, an SA move) ONLY if every coded
+          movable member needs edges the anchor touches in OUR outline (L: x = 0, B: y = 0,
+          R/T: the anchor pins W/H). Then the allowed frames put the island's column/row on
+          those edges and members get the matching requirement. Otherwise (35 of 70 clusters)
+          M4 behavior: separate island, ~1 grouping violation. Splits are DSU-counted and
+          priced (obstacles void the clamp proof). Anchoring all 70 halved grouping
+          violations but doubled boundary ones (members lost their edges) — worse.
+          4 seeds @1600: mean score 1.455 -> 1.440, V_rel 0.031 -> 0.027, grouping
+          violations ~56 -> ~31, boundary unchanged. Seed spread is large (1.39–1.58).
+       b. Obstacle-aware root / corner islands (~33 boundary violations, case 25).
+       c. Fully pinned outlines: brute force pinned vs expanded.
+       d. BL root vs a preplaced block on the left edge.
    Measure the area gap vs. baseline on the largest validation cases before adding
    more machinery.
 

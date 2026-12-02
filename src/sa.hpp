@@ -38,6 +38,7 @@ struct SAOptions {
     double area_weight = 1.0;      // weight of area / area_ref in the SA cost (0 = ignore)
     bool enforce_boundary = true;  // boundary chains + corner pinning (two-tree modes only)
     bool use_islands = true;       // pack each cluster as one rigid island
+    bool anchored_islands = true;  // clusters with a preplaced member: anchored islands
 };
 
 struct PhaseLog {
@@ -58,7 +59,7 @@ struct SAStats {
 
 struct SAResult {
     Placement placement;          // best feasible placement (empty if none found)
-    std::vector<int> tree_of;     // per block: 0 = LB, 1 = RT, 2 = corner-pinned, -1 = preplaced
+    std::vector<int> tree_of;     // per block: 0 LB, 1 RT, 2 corner-pinned, 3 anchored island, -1 preplaced
     SAStats stats;
     Placement last_state;         // diagnostics: final SA state (may be infeasible)
     double last_w = 0, last_h = 0;

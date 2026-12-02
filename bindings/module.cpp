@@ -157,7 +157,8 @@ PYBIND11_MODULE(fpcore, m) {
         .def_readwrite("continuous_schedule", &fp::SolveOptions::continuous_schedule)
         .def_readwrite("t_final", &fp::SolveOptions::t_final)
         .def_readwrite("enforce_boundary", &fp::SolveOptions::enforce_boundary)
-        .def_readwrite("use_islands", &fp::SolveOptions::use_islands);
+        .def_readwrite("use_islands", &fp::SolveOptions::use_islands)
+        .def_readwrite("anchored_islands", &fp::SolveOptions::anchored_islands);
 
     m.def(
         "solve",

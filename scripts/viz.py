@@ -13,7 +13,8 @@ Many cases (contact sheet, sorted by cost, worst first):
     .venv/bin/python scripts/viz.py 0-99 --cols 10
 
 Legend
-  fill        LB tree (blue) / RT tree (orange) / corner-pinned TL/BR (lilac) /
+  fill        LB tree (blue) / RT tree (orange) / corner-pinned TL/BR (lilac) / anchored
+              island member (green) /
               preplaced (gray) / unknown (light blue)
   hatching    fixed-shape block
   edge color  cluster (one color per cluster id); thin black = no cluster
@@ -37,7 +38,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from fpdev import fpcore, load_cases, official, problem_of  # noqa: E402
 
-FILL = {0: "#8fb3de", 1: "#f2b48a", 2: "#c9a7e0", -1: "#9a9a9a", None: "#c9dcef"}
+FILL = {0: "#8fb3de", 1: "#f2b48a", 2: "#c9a7e0", 3: "#a8d5a2", -1: "#9a9a9a", None: "#c9dcef"}
 # No reds / greens here: those are reserved for the boundary bars.
 CLUSTER_COLORS = ["#7b3294", "#8c510a", "#2166ac", "#c51b7d", "#01665e", "#b8860b",
                   "#542788", "#4d4d4d"]
@@ -142,6 +143,7 @@ def metrics_title(c, pos, label, short=False):
 def legend(fig):
     handles = [Patch(facecolor=FILL[0], label="LB tree"), Patch(facecolor=FILL[1], label="RT tree"),
                Patch(facecolor=FILL[2], label="corner-pinned"),
+               Patch(facecolor=FILL[3], label="anchored island"),
                Patch(facecolor=FILL[-1], label="preplaced"),
                Patch(facecolor="white", edgecolor="black", hatch="///", label="fixed shape"),
                Patch(facecolor="#1a9850", label="boundary OK"),

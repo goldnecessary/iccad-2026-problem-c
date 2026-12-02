@@ -48,10 +48,18 @@ struct Candidate {
 };
 
 // An island: the movable members of one cluster, packed by their own B*-tree.
+// Anchored island: the cluster has a preplaced member, which is member 0 and the locked
+// root, packed at its fixed position; the island grows in its frame's direction (the
+// orientation is an SA move) and is an obstacle for the trees.
 struct Island {
     std::vector<int> members;  // block ids
     BStarTree tree;            // contents: member indices
     std::vector<Req> req;      // per member index (inside the island's frame)
+    bool anchored = false;
+    Frame frame = Frame::kLB;  // anchored islands only
+    std::vector<Frame> frames;  // orientations allowed for an anchored island
+    std::vector<int> fixed_extra;  // other preplaced members of the cluster (obstacles)
+    std::vector<char> keep_floor;  // per member: row members only shift past obstacles
 };
 
 // A unit placed by the forest or pinned to a corner: one block or one island.
@@ -60,6 +68,8 @@ struct Item {
     int island = -1;  // island index, or -1
     Req req;          // where it may sit in the forest
     int corner = -1;  // Frame::kTL / kBR if pinned to that corner (not in the forest)
+    bool anchored = false;  // anchored island (not in the forest)
+    bool in_forest() const { return corner < 0 && !anchored; }
 };
 
 // Side bits (L, R, T, B) of the frame's column (x = 0) and row (y = 0).
@@ -103,7 +113,7 @@ public:
         make_items(movable);
         std::vector<int> forest_items;
         for (int it = 0; it < static_cast<int>(items_.size()); ++it)
-            if (items_[it].corner < 0) forest_items.push_back(it);
+            if (items_[it].in_forest()) forest_items.push_back(it);
         if (static_cast<int>(forest_items.size()) < n_trees_) {
             n_trees_ = 1;
             for (auto& it : items_)
@@ -287,6 +297,65 @@ private:
             if (opt_.use_islands && p_.blocks[b].cluster > 0) clusters[p_.blocks[b].cluster].push_back(b);
             else singles.push_back(b);
         }
+        // Clusters with a preplaced member become anchored islands when every coded movable
+        // member needs only edges the anchor touches (then the island's column / row lie on
+        // those edges); otherwise anchoring would cost one boundary violation per such
+        // member, more than the one grouping violation of a separate island (M4 behavior).
+        if (opt_.use_islands && opt_.anchored_islands) {
+            std::map<int, std::vector<int>> prep;
+            for (int b : obstacles_)
+                if (p_.blocks[b].cluster > 0) prep[p_.blocks[b].cluster].push_back(b);
+            for (auto& [id, pm] : prep) {
+                auto itc = clusters.find(id);
+                if (itc == clusters.end()) continue;
+                const int anchor = pm[0];
+                const Rect& t = p_.blocks[anchor].target;
+                const int code = p_.blocks[anchor].boundary;
+                int touch = (t.x == 0 ? kLeft : 0) | (t.y == 0 ? kBottom : 0);
+                if ((code & kRight) && t.x2() == w_pin_) touch |= kRight;
+                if ((code & kTop) && t.y2() == h_pin_) touch |= kTop;
+                int need = 0;
+                bool ok = true;
+                for (int b : itc->second) {
+                    const int c = constrained_ ? p_.blocks[b].boundary : 0;
+                    if (c & ~touch) ok = false;                         // an edge the anchor misses
+                    if ((c & (kLeft | kRight)) && (c & (kTop | kBottom))) ok = false;  // corner
+                    need |= c;
+                }
+                if ((need & kLeft) && (need & kRight)) ok = false;
+                if ((need & kTop) && (need & kBottom)) ok = false;
+                if (!ok) continue;
+                Island isl;
+                isl.anchored = true;
+                for (int f = 0; f < 4; ++f) {
+                    const Frame fr = static_cast<Frame>(f);
+                    const int hs = need & (kLeft | kRight), vs = need & (kTop | kBottom);
+                    if ((hs && column_side(fr) != hs) || (vs && row_side(fr) != vs)) continue;
+                    isl.frames.push_back(fr);
+                }
+                isl.members.push_back(anchor);
+                isl.req.push_back(Req{0, true, true});  // the anchor: locked root
+                isl.keep_floor.push_back(0);
+                for (int b : itc->second) {
+                    const int c = constrained_ ? p_.blocks[b].boundary : 0;
+                    const bool col = (c & (kLeft | kRight)) != 0, row = (c & (kTop | kBottom)) != 0;
+                    isl.members.push_back(b);
+                    isl.req.push_back(Req{0, row, col});
+                    isl.keep_floor.push_back(row);
+                }
+                isl.fixed_extra.assign(pm.begin() + 1, pm.end());
+                isl.frame = isl.frames[0];
+                const Frame pref = initial_frame(t);
+                for (Frame fr : isl.frames)
+                    if (fr == pref) isl.frame = fr;
+                Item it;
+                it.island = static_cast<int>(islands_.size());
+                it.anchored = true;
+                items_.push_back(it);
+                islands_.push_back(std::move(isl));
+                clusters.erase(itc);
+            }
+        }
         std::vector<std::vector<int>> groups;
         for (auto& [id, mem] : clusters) {
             if (mem.size() >= 2) groups.push_back(mem);
@@ -377,6 +446,16 @@ private:
         }
     }
 
+    // Grow an anchored island away from the nearest edges of the (estimated) outline.
+    Frame initial_frame(const Rect& anchor) const {
+        const double side = std::sqrt((1 + opt_.init_whitespace) * block_area_);
+        const bool left_free = anchor.x > side - anchor.x2();      // more room on the left
+        const bool down_free = anchor.y > side - anchor.y2();      // more room below
+        if (!left_free && !down_free) return Frame::kLB;  // grow right / up
+        if (left_free && down_free) return Frame::kRT;
+        return left_free ? Frame::kBR : Frame::kTL;
+    }
+
     // ---- Outline ------------------------------------------------------------------------------
     void set_outline(double A, bool pins_broken = false) {
         const bool wp = w_pin_ > 0, hp = h_pin_ > 0 && !(pins_broken && wp);
@@ -422,7 +501,7 @@ private:
                 g.blocks.assign(1, items_[it].block);
                 g.w = s.w;
                 g.h = s.h;
-            } else {
+            } else if (!items_[it].anchored) {
                 Island& isl = islands_[items_[it].island];
                 member_shapes_.resize(isl.members.size());
                 for (size_t k = 0; k < isl.members.size(); ++k)
@@ -469,6 +548,8 @@ private:
             }
         }
 
+        pack_anchored();
+
         PackOptions po;
         po.keep_floor = &keep_floor_;
         if (n_trees_ == 2) {
@@ -506,10 +587,62 @@ private:
             e.violation += overflow_area(placement_[a], W_, H_);
             for (int o : obstacles_) e.violation += overlap_area(placement_[a], placement_[o]);
         }
+        for (int a : anchored_blocks_) e.violation += overflow_area(placement_[a], W_, H_);
+        // Anchored islands: members route around obstacles, which voids the clamp proof,
+        // so count split clusters (exact rule) and price them like any soft violation.
+        for (const auto& isl : islands_) {
+            if (!isl.anchored) continue;
+            group_rects_.clear();
+            for (int b : isl.members) group_rects_.push_back(b);
+            for (int b : isl.fixed_extra) group_rects_.push_back(b);
+            e.bviol += group_components(group_rects_, placement_) - 1;
+        }
         for (size_t i = 0; i < corner_blocks_.size(); ++i)  // TL vs BR items
             for (size_t j = i + 1; j < corner_blocks_.size(); ++j)
                 e.violation += overlap_area(placement_[corner_blocks_[i]], placement_[corner_blocks_[j]]);
         return e;
+    }
+
+    // Anchored islands: pack each in its frame with the anchor fixed, avoiding preplaced
+    // blocks, corner items and earlier anchored islands; then they are obstacles too.
+    void pack_anchored() {
+        anchored_blocks_.clear();
+        for (auto& isl : islands_) {
+            if (!isl.anchored) continue;
+            const int m = static_cast<int>(isl.members.size());
+            anchored_items_.resize(m);
+            for (int i = 0; i < m; ++i) {
+                const Shape s = shapes_.shape(isl.members[i]);
+                anchored_items_[i].rects.assign(1, Rect{0, 0, s.w, s.h});
+                anchored_items_[i].blocks.assign(1, isl.members[i]);
+                anchored_items_[i].w = s.w;
+                anchored_items_[i].h = s.h;
+            }
+            obs_frame_.clear();
+            for (const Rect& o : obs_world_)
+                if (!(o.x == p_.blocks[isl.members[0]].target.x && o.y == p_.blocks[isl.members[0]].target.y &&
+                      o.w == p_.blocks[isl.members[0]].target.w && o.h == p_.blocks[isl.members[0]].target.h))
+                    obs_frame_.push_back(to_frame(o, isl.frame, W_, H_));
+            const Rect root = to_frame(p_.blocks[isl.members[0]].target, isl.frame, W_, H_);
+            PackOptions po;
+            po.clamp = true;
+            po.obstacles = &obs_frame_;
+            po.keep_floor = &isl.keep_floor;
+            po.root_fixed = true;
+            po.root_x = root.x;
+            po.root_y = root.y;
+            anchored_packed_.clear();
+            pack_items(isl.tree, isl.tree.root(0), anchored_items_, po, placement_, &anchored_packed_);
+            for (int b : anchored_packed_) {
+                if (b == isl.members[0]) {
+                    placement_[b] = p_.blocks[b].target;  // exact
+                    continue;
+                }
+                placement_[b] = to_world(placement_[b], isl.frame, W_, H_);
+                obs_world_.push_back(placement_[b]);
+                anchored_blocks_.push_back(b);
+            }
+        }
     }
 
     void offer(const Eval& e, Candidate& best, bool& any) {
@@ -525,6 +658,7 @@ private:
         for (int b : lb_blocks_) best.tree_of[b] = 0;
         for (int b : rt_blocks_) best.tree_of[b] = 1;
         for (int b : corner_blocks_) best.tree_of[b] = 2;
+        for (int b : anchored_blocks_) best.tree_of[b] = 3;
     }
 
     // ---- Moves --------------------------------------------------------------------------------
@@ -538,6 +672,15 @@ private:
             touched_island_ = rng_.below(static_cast<int>(islands_.size()));
             Island& isl = islands_[touched_island_];
             island_backup_ = isl.tree;
+            frame_backup_ = isl.frame;
+            if (isl.anchored && isl.frames.size() > 1 && rng_.uniform() < 0.25) {  // re-orient
+                Frame f;
+                do {
+                    f = isl.frames[rng_.below(static_cast<int>(isl.frames.size()))];
+                } while (f == isl.frame);
+                isl.frame = f;
+                return true;
+            }
             const bool ok = rng_.coin() ? mover_.swap(isl.tree, isl.req, rng_)
                                         : mover_.move(isl.tree, isl.req, rng_);
             if (!ok) return false;
@@ -576,7 +719,10 @@ private:
     void restore() {
         switch (last_) {
             case Move::kReshape: shapes_.set_dims(reshaped_var_, reshaped_old_); break;
-            case Move::kIsland: islands_[touched_island_].tree = island_backup_; break;
+            case Move::kIsland:
+                islands_[touched_island_].tree = island_backup_;
+                islands_[touched_island_].frame = frame_backup_;
+                break;
             case Move::kForest: forest_ = forest_backup_; break;
         }
     }
@@ -609,6 +755,9 @@ private:
     int n_trees_ = 1;
     bool constrained_ = false;
     std::vector<int> obstacles_, lb_blocks_, rt_blocks_, corner_blocks_, coded_;
+    std::vector<int> anchored_blocks_, anchored_packed_, group_rects_;
+    std::vector<ItemGeom> anchored_items_;
+    Frame frame_backup_ = Frame::kLB;
     std::vector<Rect> obs_world_, obs_frame_;
     Placement placement_;
     std::vector<Candidate> candidates_;

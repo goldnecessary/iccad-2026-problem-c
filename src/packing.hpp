@@ -30,6 +30,10 @@ struct PackOptions {
     const std::vector<Rect>* obstacles = nullptr;  // frame coordinates
     const std::vector<char>* keep_floor = nullptr; // per item: never raised, only shifted
     bool clamp = false;  // lower-contour clamp for left children (island-internal packing)
+    // Anchored islands: the root sits exactly at (root_x, root_y) (a preplaced member) and
+    // the column is at x = root_x instead of 0.
+    bool root_fixed = false;
+    double root_x = 0, root_y = 0;
 };
 
 // Pack the tree rooted at `root`; tree contents are item ids into `items`. Writes each

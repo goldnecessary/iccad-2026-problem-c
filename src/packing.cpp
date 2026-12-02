@@ -57,14 +57,16 @@ void pack_items(const BStarTree& tree, int root, const std::vector<ItemGeom>& it
         const int item = tree.block_at(it.slot);
         const ItemGeom& g = items[item];
 
-        double x = 0;
+        const double column_x = opt.root_fixed ? opt.root_x : 0.0;
+        double x = it.parent < 0 ? column_x : 0.0;
         if (it.parent >= 0) {
             const Origin& po = origin[it.parent];
             const ItemGeom& pg = items[tree.block_at(it.parent)];
-            // Column nodes stay at x = 0 even if the root was shifted past an obstacle.
-            x = it.is_left ? po.x + pg.w : (it.column ? 0.0 : po.x);
+            // Column nodes stay at the column even if the root was shifted past an obstacle.
+            x = it.is_left ? po.x + pg.w : (it.column ? column_x : po.x);
         }
-        double y = pk.rest_y(g, x);
+        const bool fixed_root = it.parent < 0 && opt.root_fixed;
+        double y = fixed_root ? opt.root_y : pk.rest_y(g, x);
         // Lower-contour clamp (island-internal): a left child never floats free on the
         // floor below its parent, so every member touches an earlier one -> connected.
         if (opt.clamp && it.is_left && y == 0 && g.h <= origin[it.parent].y) y = origin[it.parent].y;
@@ -73,7 +75,7 @@ void pack_items(const BStarTree& tree, int root, const std::vector<ItemGeom>& it
         // or raise, whichever displaces less; keep_floor items always shift.
         const bool must_shift = opt.keep_floor && (*opt.keep_floor)[item];
         const bool horizontal = it.is_left || (it.parent < 0 && must_shift);
-        if (opt.obstacles) {
+        if (opt.obstacles && !fixed_root) {
             for (bool moved = true; moved;) {
                 moved = false;
                 for (const Rect& r : g.rects) {
