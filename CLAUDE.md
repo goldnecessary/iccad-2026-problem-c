@@ -212,6 +212,10 @@ Current standing (all 100 cases @1600 moves/block): score ~1.40, quality ~1.25, 
    (brute-force pinned vs expanded not implemented yet), BL root vs left-edge preplaced,
    corner blocks sliding around preplaced blocks, corner-conflict clusters.
 6. **Runtime.** ~12 s for k = 120 at 1600 moves/block (RF counts in the real contest).
+   Official winners: 0.7495 on the hidden set in 28 s total → quality × violation ≤ 1.071
+   (RF floor 0.7). Ours at ~30 s (400 moves/block): 1.575 at RF = 1. 1600 moves/block is
+   likely worse officially than 400 (runtime penalty). Always report total runtime with
+   scores. See `analysis/CONTEST_COMPARISON.md`.
 (Conflicting constraints are nearly absent; the few that exist are in "Special cases".)
 
 ## Implementation notes
