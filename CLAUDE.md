@@ -391,7 +391,17 @@ Current standing (all 100 cases @1600 moves/block): score ~1.40, quality ~1.25, 
           4–7 wastes budget (seed-dependent blow-ups, scores 2.6 / 5.7 on these 9 cases).
           Root cause is the general area gap (we need ~15–20% whitespace on large cases),
           not the pin logic; revisit only once packing is much tighter.
-       d. BL root vs a preplaced block on the left edge.
+       d. ~~Corner blocks squeezed by preplaced blocks~~ — done. The BL root violations were
+          mostly a BL block that fits in the corner only in a narrow window (e.g. case 43:
+          preplaced on the bottom edge at x = 17 and on the left edge at y = 27 → needs
+          w <= 17, h <= 27) which random reshapes rarely hit. Corner-fit move (5%): for a
+          soft block that must sit in a frame corner (BL / TR root, pinned TL / BR), set the
+          widest width that fits next to the obstacles of that corner (h from the area).
+          4 seeds @1600: mean score 1.396 -> 1.389, V_rel 0.020 -> 0.018, boundary
+          violations ~53 -> ~44. Some remain unavoidable (e.g. case 80: the corner is held
+          by an anchored island).
+       Remaining boundary violations (~44/run): ~13 preplaced (released pins, conflicting
+       edges), ~22 decided cluster side drops, the rest corner / island conflicts.
    Measure the area gap vs. baseline on the largest validation cases before adding
    more machinery.
 

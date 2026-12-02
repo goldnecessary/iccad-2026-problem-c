@@ -127,6 +127,19 @@ public:
             for (size_t k = 0; k < idx.size(); ++k) idx[k] = static_cast<int>(k);
             mover_.build(isl.tree, idx, 1, isl.req, rng_);
         }
+        // Soft single blocks that must sit exactly in a frame corner: BL / TR roots and
+        // pinned TL / BR blocks (targets of the corner-fit move).
+        {
+            const auto& mv = shapes_.mutable_vars();
+            for (size_t it = 0; it < items_.size(); ++it) {
+                const Item& x = items_[it];
+                if (x.block < 0) continue;
+                const int v = shapes_.var_of(x.block);
+                if (std::find(mv.begin(), mv.end(), v) == mv.end()) continue;
+                if (x.corner >= 0) corner_fit_.push_back({x.block, static_cast<Frame>(x.corner)});
+                else if (x.req.locked()) corner_fit_.push_back({x.block, x.req.tree == 1 ? Frame::kRT : Frame::kLB});
+            }
+        }
         for (auto& isl : islands_)
             if (isl.keep_floor.empty())
                 for (const Req& r : isl.req) isl.keep_floor.push_back(r.row);
@@ -586,6 +599,7 @@ private:
                 for (int b : rt_blocks_) obs_world_.push_back(placement_[b]);
         }
         po.obstacles = &obs_world_;
+        last_obstacles_ = obs_world_;  // world obstacles of this evaluation (corner-fit move)
         po.root_prepacked = prepack_root(0, obs_world_);
         pack_items(forest_, forest_.root(0), geoms_, po, placement_, &lb_blocks_);
 
@@ -737,6 +751,7 @@ private:
             if (!mover_.all_fit(isl.tree, isl.req)) return reject_bug();
             return true;
         }
+        if (!corner_fit_.empty() && rng_.uniform() < 0.05 && corner_fit()) return true;
         double r = rng_.uniform();
         if (!can_reshape) r *= 0.7;
         if (r < 0.7) {
@@ -758,6 +773,47 @@ private:
         shapes_.set_width(reshaped_var_, w);
         return true;
     }
+    // Corner-fit move: give a soft corner block (BL / TR root, pinned TL / BR) the widest
+    // shape that fits in its frame corner next to the obstacles there (h follows from the
+    // area), e.g. a BL block squeezed between a preplaced block on the bottom edge and one
+    // on the left edge. A reshape, so it is undone like one.
+    bool corner_fit() {
+        const auto& [blk, f] = corner_fit_[rng_.below(static_cast<int>(corner_fit_.size()))];
+        const int var = shapes_.var_of(blk);
+        const double lo = shapes_.min_width(var), hi = shapes_.max_width(var);
+        fit_obs_.clear();
+        for (const Rect& o : last_obstacles_) {
+            const Rect of = to_frame(o, f, W_, H_);
+            if (!(of.x == 0 && of.y == 0 && of.w == shapes_.shape(blk).w)) fit_obs_.push_back(of);
+        }
+        // Candidate widths: up to each obstacle's left edge, and the extremes.
+        cand_w_.assign({hi, lo});
+        for (const Rect& o : fit_obs_)
+            if (o.x > 0) cand_w_.push_back(snap_down(o.x));
+        std::sort(cand_w_.begin(), cand_w_.end(), std::greater<double>());
+        reshaped_old_ = shapes_.dims(var);
+        for (double w : cand_w_) {
+            if (w < lo || w > hi) continue;
+            shapes_.set_width(var, w);
+            const Shape sh = shapes_.shape(blk);
+            const Rect r{0, 0, sh.w, sh.h};
+            bool clear = true;
+            for (const Rect& o : fit_obs_)
+                if (overlaps(r, o)) {
+                    clear = false;
+                    break;
+                }
+            if (clear) {
+                if (sh.w == reshaped_old_.w) break;  // already this shape: no move
+                last_ = Move::kReshape;
+                reshaped_var_ = var;
+                return true;
+            }
+        }
+        shapes_.set_dims(var, reshaped_old_);
+        return false;
+    }
+
     // A requirement broke although the move generators guarantee it: count and undo.
     bool reject_bug() {
         ++req_rejects_;
@@ -807,6 +863,13 @@ private:
     std::vector<int> obstacles_, lb_blocks_, rt_blocks_, corner_blocks_, coded_;
     std::vector<int> anchored_blocks_, anchored_packed_, group_rects_, idx_;
     int in_place_split_ = 0;
+    struct CornerFit {
+        int block;
+        Frame frame;
+    };
+    std::vector<CornerFit> corner_fit_;
+    std::vector<Rect> last_obstacles_, fit_obs_;
+    std::vector<double> cand_w_;
     std::vector<ItemGeom> anchored_items_;
     Frame frame_backup_ = Frame::kLB;
     std::vector<Rect> obs_world_, obs_frame_;
