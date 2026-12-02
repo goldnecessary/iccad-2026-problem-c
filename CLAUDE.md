@@ -378,7 +378,11 @@ Current standing (all 100 cases @1600 moves/block): score ~1.40, quality ~1.25, 
           root_prepacked`): column members raise, row members shift, instead of the whole
           rigid island moving. Splits DSU-counted and priced. 4 seeds @1600: mean score
           1.440 -> 1.396 (spread 1.36–1.41), V_rel 0.027 -> 0.020, boundary violations
-          ~78 -> ~53, grouping ~31 -> ~34.
+          ~78 -> ~53, grouping ~31 -> ~34. Alternatives tried: falling back to the rigid
+          island whenever in-place splits (1.420: most of the gain is from trading one split
+          for several edge contacts), choosing per evaluation by violation count (1.418).
+          Since splits are now allowed by design, the "plain islands never split" invariant
+          is tested with in_place_islands=False (`test_islands_connected`).
        c. Fully pinned outlines: brute force pinned vs expanded.
        d. BL root vs a preplaced block on the left edge.
    Measure the area gap vs. baseline on the largest validation cases before adding

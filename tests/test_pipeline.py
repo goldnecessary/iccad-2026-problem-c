@@ -70,14 +70,21 @@ def test_validation_set_agrees_with_evaluator():
         assert official(c, pos).is_feasible, f"case {c['id']}: evaluator says infeasible"
         scaled = np.array(pos) * 1024  # every coordinate on the 2^-10 grid (exact abutment)
         assert np.array_equal(scaled, np.round(scaled)), f"case {c['id']}: off-grid output"
-        # Islands (clamp + exact grid): a cluster without preplaced members is one component.
+        # (connectivity of plain islands is checked in test_islands_connected)
+
+
+def test_islands_connected():
+    """Clamp + exact grid: with in-place packing off (it may trade a split for edge contact),
+    a cluster without preplaced members is always one component. Every 3rd case."""
+    opt = mo.MyOptimizer(in_place_islands=False)
+    for c in load_cases()[::3]:
+        pos = np.array(opt.solve(c["k"], c["area"], c["b2b"], c["p2b"], c["pins"], c["cons"], c["target"]))
         k = c["k"]
         cons = c["cons"][:k].numpy().astype(int)
-        P = np.array(pos)
         for g in set(cons[:, 3][cons[:, 3] > 0]):
             mem = np.where(cons[:, 3] == g)[0]
             if len(mem) > 1 and not cons[mem, 1].any():
-                comps = fpcore.group_components(np.ascontiguousarray(P[mem]))
+                comps = fpcore.group_components(np.ascontiguousarray(pos[mem]))
                 assert comps == 1, f"case {c['id']}: cluster {g} split into {comps}"
 
 
