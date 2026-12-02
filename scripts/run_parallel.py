@@ -47,6 +47,12 @@ def main():
     ap.add_argument("--phases", type=int, default=14)
     ap.add_argument("--penalty", type=float, default=10.0)
     ap.add_argument("--init-whitespace", type=float, default=0.15)
+    ap.add_argument("--penalty-ramp", type=float, default=8.0)
+    ap.add_argument("--reheat", type=float, default=0.003)
+    ap.add_argument("--reheat-on-fail", type=float, default=0.05)
+    ap.add_argument("--area-weight", type=float, default=1.0)
+    ap.add_argument("--continuous", action="store_true", help="one cooling schedule across phases")
+    ap.add_argument("--t-final", type=float, default=1e-4)
     ap.add_argument("--threads", type=int, default=os.cpu_count())
     ap.add_argument("--label", default="run")
     ap.add_argument("--verbose", action="store_true")
@@ -57,7 +63,10 @@ def main():
     opt = mo.MyOptimizer(verbose=args.verbose, seed=args.seed, moves_per_block=args.moves_per_block,
                          time_limit=args.time_limit, mode=args.mode, aspect=args.aspect,
                          phases=args.phases, penalty=args.penalty,
-                         init_whitespace=args.init_whitespace)
+                         init_whitespace=args.init_whitespace, penalty_ramp=args.penalty_ramp,
+                         reheat=args.reheat, reheat_on_fail=args.reheat_on_fail,
+                         area_weight=args.area_weight,
+                         continuous_schedule=args.continuous, t_final=args.t_final)
 
     def work(i):
         c = cases[i]

@@ -30,6 +30,12 @@ struct SAOptions {
     double init_whitespace = 0.15; // initial outline area = (1 + ws) * sum of block areas
     int phases = 14;               // outline steps
     double penalty = 10.0;         // weight of (overflow + overlap area) / area_ref
+    double penalty_ramp = 8.0;     // penalty multiplier over one phase
+    double reheat = 0.003;         // start temperature of a phase after a feasible one, x t0
+    double reheat_on_fail = 0.05;  // start temperature of a phase after an infeasible one, x t0
+    bool continuous_schedule = false;  // one t0 -> t_final schedule across phases (no reheat)
+    double t_final = 1e-4;         // final temperature, x t0
+    double area_weight = 1.0;      // weight of area / area_ref in the SA cost (0 = ignore)
 };
 
 struct PhaseLog {

@@ -149,7 +149,13 @@ PYBIND11_MODULE(fpcore, m) {
         .def_readwrite("aspect", &fp::SolveOptions::aspect)
         .def_readwrite("init_whitespace", &fp::SolveOptions::init_whitespace)
         .def_readwrite("phases", &fp::SolveOptions::phases)
-        .def_readwrite("penalty", &fp::SolveOptions::penalty);
+        .def_readwrite("penalty", &fp::SolveOptions::penalty)
+        .def_readwrite("penalty_ramp", &fp::SolveOptions::penalty_ramp)
+        .def_readwrite("reheat", &fp::SolveOptions::reheat)
+        .def_readwrite("reheat_on_fail", &fp::SolveOptions::reheat_on_fail)
+        .def_readwrite("area_weight", &fp::SolveOptions::area_weight)
+        .def_readwrite("continuous_schedule", &fp::SolveOptions::continuous_schedule)
+        .def_readwrite("t_final", &fp::SolveOptions::t_final);
 
     m.def(
         "solve",

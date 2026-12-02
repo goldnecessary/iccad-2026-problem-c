@@ -289,6 +289,24 @@ Reproduce with `.venv/bin/python analysis/validation_stats.py`. GT = ground-trut
        Bigger lever now: HPWL gap ~0.9 (≈ 0.45 of quality) — worse than M1 free height
        (0.69 @6400), so the outline loop / penalty schedule costs HPWL. Investigate before
        or alongside M3 (phase budget split, reheat, penalty schedule, move speed).
+   **HPWL tuning (after M2).** Cause of the ~0.9–1.1 HPWL gap: the per-phase reheat to
+       0.05·t0 scrambled the layout every outline step. Fix: reheat 0.003·t0 after a
+       feasible phase, 0.05·t0 after an infeasible one (adaptive, so a failed phase can
+       still rearrange), t_final 1e-4·t0. Top-24 @1600 moves/block, 3 seeds:
+       | schedule | HPWL gap | area gap | quality |
+       |---|---|---|---|
+       | old (reheat 0.05, t_final 1e-3) | 1.16 / 1.10 / 1.06 | 0.141 / 0.166 / 0.157 | 1.630 |
+       | adaptive reheat (new default) | 0.58 / 0.64 / 0.61 | 0.137 / 0.140 / 0.152 | 1.376 |
+       Other knobs are within seed noise (±0.03 quality): phases 4–20, penalty 3–30, ramp 2–8,
+       init whitespace 0.08, aspect 0.6. Continuous cooling across phases hurts area (early
+       hot phases rarely feasible → outline grows). Removing the outline makes HPWL WORSE
+       (0.62 @6400: layouts sprawl), so the outline helps wirelength. The default budget
+       (400 moves/block) is too small for this schedule (top-24 quality 1.59); use ≥1600.
+       Nets: dense (7056 for k = 120), weight vs GT distance r ≈ −0.55, top 10% of nets give
+       only 19% of baseline HPWL → HPWL is a global neighborhood objective. Remaining gap
+       (~0.6 @1600, ~0.5 @6400) is not a hyperparameter problem: next levers are net-aware
+       moves (insert a block next to a strongly connected neighbor), move speed
+       (incremental HPWL), and a connectivity-driven initial tree.
    M3. Boundary chains for single blocks; TL/BR corner obstacles.
    M4. Islands (clamp, corner anchoring).
    M5. Preplaced/anchored islands, remaining special cases.

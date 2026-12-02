@@ -123,16 +123,28 @@ public:
         const long phase_moves = std::max<long>(1, budget / phases);
         const long stage_len = std::max<long>(20, std::min<long>(5L * n, phase_moves / 10));
         double lo = 0, hi = 0;  // largest infeasible / smallest feasible outline area
+        bool last_failed = false;
         bool pins_broken = false;
 
         for (int ph = 0; ph < phases; ++ph) {
-            const double t_hi = ph == 0 ? t0 : 0.05 * t0;
-            const double t_lo = 1e-3 * t0;
+            // Temperature: either one continuous geometric schedule t0 -> t_final over the
+            // whole run (outline steps do not reset it), or per-phase t_hi -> t_final with a
+            // reheat to reheat * t0 at each later phase.
+            double t_hi, t_lo;
+            if (opt_.continuous_schedule) {
+                t_hi = t0 * std::pow(opt_.t_final, double(ph) / phases);
+                t_lo = t0 * std::pow(opt_.t_final, double(ph + 1) / phases);
+            } else {
+                // Near-frozen refinement after a success; a real reheat after a failure,
+                // so the layout can rearrange enough to become feasible again.
+                t_hi = ph == 0 ? t0 : (last_failed ? opt_.reheat_on_fail : opt_.reheat) * t0;
+                t_lo = opt_.t_final * t0;
+            }
             const long stages = std::max<long>(1, phase_moves / stage_len);
             const double alpha = std::pow(t_lo / t_hi, 1.0 / stages);
             // Penalty ramps x8 over the phase, so each phase ends strongly favoring feasibility
             // (HPWL rewards LB/RT overlap, so a fixed weight can settle at an infeasible state).
-            const double ramp = std::pow(8.0, 1.0 / stages);
+            const double ramp = std::pow(opt_.penalty_ramp, 1.0 / stages);
             penalty_ = penalty_base;
             double T = t_hi;
             cur = evaluate();
@@ -164,6 +176,7 @@ public:
                 cur_cost = cost(cur);
             }
 
+            last_failed = !phase_feasible;
             res.stats.phases.push_back(
                 {W_, H_, phase_feasible, phase_feasible ? phase_best.hpwl : 0, min_violation});
             const double A_now = W_ * H_;
@@ -246,7 +259,8 @@ private:
     // Objective inside a phase. With two trees the bbox of a feasible state is exactly the
     // outline, so area only matters across phases; the term is kept for the LB-only control.
     double cost(const Eval& e) const {
-        return e.hpwl / hpwl_ref_ + e.area / area_ref_ + penalty_ * e.violation / area_ref_;
+        return e.hpwl / hpwl_ref_ + opt_.area_weight * e.area / area_ref_ +
+               penalty_ * e.violation / area_ref_;
     }
 
     Eval evaluate() {
