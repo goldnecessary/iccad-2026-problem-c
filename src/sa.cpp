@@ -127,6 +127,9 @@ public:
             for (size_t k = 0; k < idx.size(); ++k) idx[k] = static_cast<int>(k);
             mover_.build(isl.tree, idx, 1, isl.req, rng_);
         }
+        for (auto& isl : islands_)
+            if (isl.keep_floor.empty())
+                for (const Req& r : isl.req) isl.keep_floor.push_back(r.row);
         geoms_.resize(items_.size());
         keep_floor_.assign(items_.size(), 0);
         for (size_t it = 0; it < items_.size(); ++it) keep_floor_[it] = items_[it].req.row;
@@ -523,9 +526,27 @@ private:
         }
         // Corner items sit at the corner of their frame; if a preplaced block is in the way,
         // they slide along the column edge (frame raise: TL down along x = 0, BR up along x = W).
+        in_place_islands_.clear();
         for (size_t it = 0; it < items_.size(); ++it) {
             if (items_[it].corner < 0) continue;
             const Frame f = static_cast<Frame>(items_[it].corner);
+            if (opt_.in_place_islands && items_[it].island >= 0) {
+                // Corner island: pack its members in the corner frame around the obstacles.
+                Island& isl = islands_[items_[it].island];
+                obs_frame_.clear();
+                for (int o : obstacles_) obs_frame_.push_back(to_frame(p_.blocks[o].target, f, W_, H_));
+                in_place_geom(isl, obs_frame_, geoms_[it]);
+                in_place_islands_.push_back(items_[it].island);
+                for (size_t k = 0; k < geoms_[it].rects.size(); ++k) {
+                    const int b = geoms_[it].blocks[k];
+                    placement_[b] = to_world(geoms_[it].rects[k], f, W_, H_);
+                    obs_world_.push_back(placement_[b]);
+                    corner_blocks_.push_back(b);
+                }
+                continue;
+            }
+            // Single corner block (or rigid island): slide along the column edge if a
+            // preplaced block is in the way (TL down along x = 0, BR up along x = W).
             const ItemGeom& g = geoms_[it];
             double y = 0;
             for (bool moved = true; moved;) {
@@ -556,12 +577,14 @@ private:
             obs_frame_.clear();
             for (const Rect& o : obs_world_) obs_frame_.push_back(to_frame(o, Frame::kRT, W_, H_));
             po.obstacles = &obs_frame_;
+            po.root_prepacked = prepack_root(1, obs_frame_);
             pack_items(forest_, forest_.root(1), geoms_, po, placement_, &rt_blocks_);
             for (int b : rt_blocks_) placement_[b] = to_world(placement_[b], Frame::kRT, W_, H_);
             if (opt_.mode == PackMode::kSequential)
                 for (int b : rt_blocks_) obs_world_.push_back(placement_[b]);
         }
         po.obstacles = &obs_world_;
+        po.root_prepacked = prepack_root(0, obs_world_);
         pack_items(forest_, forest_.root(0), geoms_, po, placement_, &lb_blocks_);
 
         Eval e;
@@ -590,6 +613,10 @@ private:
         for (int a : anchored_blocks_) e.violation += overflow_area(placement_[a], W_, H_);
         // Anchored islands: members route around obstacles, which voids the clamp proof,
         // so count split clusters (exact rule) and price them like any soft violation.
+        for (int i : in_place_islands_) {  // obstacles void the clamp proof here too
+            group_rects_.assign(islands_[i].members.begin(), islands_[i].members.end());
+            e.bviol += group_components(group_rects_, placement_) - 1;
+        }
         for (const auto& isl : islands_) {
             if (!isl.anchored) continue;
             group_rects_.clear();
@@ -601,6 +628,24 @@ private:
             for (size_t j = i + 1; j < corner_blocks_.size(); ++j)
                 e.violation += overlap_area(placement_[corner_blocks_[i]], placement_[corner_blocks_[j]]);
         return e;
+    }
+
+    // Island packed in place in a frame (members route around the obstacles individually).
+    void in_place_geom(Island& isl, const std::vector<Rect>& obstacles, ItemGeom& g) {
+        member_shapes_.resize(isl.members.size());
+        for (size_t k = 0; k < isl.members.size(); ++k) member_shapes_[k] = shapes_.shape(isl.members[k]);
+        pack_island_in_frame(isl.tree, isl.members, member_shapes_, obstacles, isl.keep_floor, g);
+    }
+    // If tree t's root item is an island, pack it in place (its position is known: the
+    // frame origin) so a preplaced block in its footprint displaces single members, not the
+    // whole island. Returns whether the root geometry is now in frame coordinates.
+    bool prepack_root(int t, const std::vector<Rect>& obstacles) {
+        if (!opt_.in_place_islands) return false;
+        const int item = forest_.block_at(forest_.root(t));
+        if (items_[item].island < 0) return false;
+        in_place_geom(islands_[items_[item].island], obstacles, geoms_[item]);
+        in_place_islands_.push_back(items_[item].island);
+        return true;
     }
 
     // Anchored islands: pack each in its frame with the anchor fixed, avoiding preplaced
@@ -755,7 +800,7 @@ private:
     int n_trees_ = 1;
     bool constrained_ = false;
     std::vector<int> obstacles_, lb_blocks_, rt_blocks_, corner_blocks_, coded_;
-    std::vector<int> anchored_blocks_, anchored_packed_, group_rects_;
+    std::vector<int> anchored_blocks_, anchored_packed_, group_rects_, in_place_islands_;
     std::vector<ItemGeom> anchored_items_;
     Frame frame_backup_ = Frame::kLB;
     std::vector<Rect> obs_world_, obs_frame_;

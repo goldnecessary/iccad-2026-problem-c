@@ -34,12 +34,24 @@ struct PackOptions {
     // the column is at x = root_x instead of 0.
     bool root_fixed = false;
     double root_x = 0, root_y = 0;
+    // The root item's rects are already in frame coordinates (an island packed in place
+    // around obstacles): place it at (0, 0) as is.
+    bool root_prepacked = false;
 };
 
 // Pack the tree rooted at `root`; tree contents are item ids into `items`. Writes each
 // member block's frame rect into out[block], appends packed block ids to `packed`.
 void pack_items(const BStarTree& tree, int root, const std::vector<ItemGeom>& items,
                 const PackOptions& opt, Placement& out, std::vector<int>* packed);
+
+// Island packed in place, in a frame with obstacles (tree root / corner islands, whose
+// position is known): members route around obstacles individually (column members raise,
+// row members with keep_floor shift), clamp on. `geom` gets frame coordinates; the result
+// may be disconnected (obstacles void the clamp proof), so the caller must check.
+void pack_island_in_frame(const BStarTree& tree, const std::vector<int>& member_blocks,
+                          const std::vector<Shape>& member_shapes,
+                          const std::vector<Rect>& obstacles, const std::vector<char>& keep_floor,
+                          ItemGeom& geom);
 
 // Island-internal packing: tree contents are member indices into `member_rects` (local
 // shapes at the origin); clamp on, no obstacles, so the result is connected. Fills `geom`.

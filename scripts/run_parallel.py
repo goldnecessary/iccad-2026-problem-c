@@ -56,6 +56,7 @@ def main():
     ap.add_argument("--no-boundary", action="store_true", help="M2 behavior: ignore boundary codes")
     ap.add_argument("--no-islands", action="store_true", help="M3 behavior: clusters as single blocks")
     ap.add_argument("--no-anchored", action="store_true", help="M4 behavior: no anchored islands")
+    ap.add_argument("--no-in-place", action="store_true", help="M5a behavior: rigid root/corner islands")
     ap.add_argument("--threads", type=int, default=os.cpu_count())
     ap.add_argument("--label", default="run")
     ap.add_argument("--verbose", action="store_true")
@@ -71,7 +72,8 @@ def main():
                          area_weight=args.area_weight,
                          continuous_schedule=args.continuous, t_final=args.t_final,
                          enforce_boundary=not args.no_boundary, use_islands=not args.no_islands,
-                         anchored_islands=not args.no_anchored)
+                         anchored_islands=not args.no_anchored,
+                         in_place_islands=not args.no_in_place)
 
     def work(i):
         c = cases[i]

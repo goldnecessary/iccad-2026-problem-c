@@ -65,8 +65,9 @@ void pack_items(const BStarTree& tree, int root, const std::vector<ItemGeom>& it
             // Column nodes stay at the column even if the root was shifted past an obstacle.
             x = it.is_left ? po.x + pg.w : (it.column ? column_x : po.x);
         }
-        const bool fixed_root = it.parent < 0 && opt.root_fixed;
-        double y = fixed_root ? opt.root_y : pk.rest_y(g, x);
+        const bool fixed_root = it.parent < 0 && (opt.root_fixed || opt.root_prepacked);
+        if (it.parent < 0 && opt.root_prepacked) x = 0;
+        double y = fixed_root ? (opt.root_prepacked ? 0.0 : opt.root_y) : pk.rest_y(g, x);
         // Lower-contour clamp (island-internal): a left child never floats free on the
         // floor below its parent, so every member touches an earlier one -> connected.
         if (opt.clamp && it.is_left && y == 0 && g.h <= origin[it.parent].y) y = origin[it.parent].y;
@@ -108,6 +109,35 @@ void pack_items(const BStarTree& tree, int root, const std::vector<ItemGeom>& it
         const auto& n = tree.node(it.slot);
         if (n.right >= 0) stack.push_back({n.right, it.slot, false, it.column});
         if (n.left >= 0) stack.push_back({n.left, it.slot, true, false});  // left subtree first
+    }
+}
+
+void pack_island_in_frame(const BStarTree& tree, const std::vector<int>& member_blocks,
+                          const std::vector<Shape>& member_shapes,
+                          const std::vector<Rect>& obstacles, const std::vector<char>& keep_floor,
+                          ItemGeom& geom) {
+    static thread_local std::vector<ItemGeom> items;
+    static thread_local Placement local;
+    const int m = static_cast<int>(member_blocks.size());
+    items.resize(m);
+    for (int i = 0; i < m; ++i) {
+        items[i].rects.assign(1, Rect{0, 0, member_shapes[i].w, member_shapes[i].h});
+        items[i].blocks.assign(1, i);
+        items[i].w = member_shapes[i].w;
+        items[i].h = member_shapes[i].h;
+    }
+    local.assign(m, Rect{});
+    PackOptions opt;
+    opt.clamp = true;
+    opt.obstacles = &obstacles;
+    opt.keep_floor = &keep_floor;
+    pack_items(tree, tree.root(0), items, opt, local, nullptr);
+    geom.rects.assign(local.begin(), local.end());
+    geom.blocks = member_blocks;
+    geom.w = geom.h = 0;
+    for (const Rect& r : geom.rects) {
+        geom.w = std::max(geom.w, r.x2());
+        geom.h = std::max(geom.h, r.y2());
     }
 }
 

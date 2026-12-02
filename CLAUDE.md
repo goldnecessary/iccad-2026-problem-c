@@ -372,7 +372,13 @@ Current standing (all 100 cases @1600 moves/block): score ~1.40, quality ~1.25, 
           violations but doubled boundary ones (members lost their edges) — worse.
           4 seeds @1600: mean score 1.455 -> 1.440, V_rel 0.031 -> 0.027, grouping
           violations ~56 -> ~31, boundary unchanged. Seed spread is large (1.39–1.58).
-       b. Obstacle-aware root / corner islands (~33 boundary violations, case 25).
+       b. ~~Obstacle-aware root / corner islands~~ — done. An island that is a tree root or
+          pinned to a corner has a known position, so its members are packed in place in
+          that frame around the obstacles (`pack_island_in_frame`, `PackOptions::
+          root_prepacked`): column members raise, row members shift, instead of the whole
+          rigid island moving. Splits DSU-counted and priced. 4 seeds @1600: mean score
+          1.440 -> 1.396 (spread 1.36–1.41), V_rel 0.027 -> 0.020, boundary violations
+          ~78 -> ~53, grouping ~31 -> ~34.
        c. Fully pinned outlines: brute force pinned vs expanded.
        d. BL root vs a preplaced block on the left edge.
    Measure the area gap vs. baseline on the largest validation cases before adding

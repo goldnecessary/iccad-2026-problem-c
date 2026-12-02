@@ -39,6 +39,7 @@ struct SAOptions {
     bool enforce_boundary = true;  // boundary chains + corner pinning (two-tree modes only)
     bool use_islands = true;       // pack each cluster as one rigid island
     bool anchored_islands = true;  // clusters with a preplaced member: anchored islands
+    bool in_place_islands = true;  // root / corner islands packed around obstacles in place
 };
 
 struct PhaseLog {
