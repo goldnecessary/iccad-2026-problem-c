@@ -406,6 +406,36 @@ Current standing (all 100 cases @1600 moves/block): score ~1.40, quality ~1.25, 
           by an anchored island).
        Remaining boundary violations (~44/run): ~13 preplaced (released pins, conflicting
        edges), ~22 decided cluster side drops, the rest corner / island conflicts.
+   M6. **Global placement seed** (branch `gp-init`; `gp_init`, default on there, `--no-gp`
+       = M5d exactly). Why: `analysis/quality_gap.py` showed the largest single loss is
+       arrangement: on the top-24 the heaviest 10% of nets are 2.6x their GT length (at
+       equal bbox area), the rest only 1.18x. After the SA temperature random walk:
+       soft blocks near-square, then `src/global_place.*` places the forest items (blocks /
+       island bboxes) at the current outline: WA wirelength (2-pin nets: WA(d) = d·tanh(d/2γ)),
+       pairwise overlap (items + fixed obstacles), outline and boundary-pull penalties,
+       Adam, 400 iterations (~ms). Then `build_by_insertion` (sa.cpp) rebuilds the forest:
+       roots = locked / closest to the frame origin, items inserted in frame x + y order,
+       each trying the 8 nearest requirement-allowed child links, packing the tree for
+       each, keeping the least (own + others' displacement + overflow). SA then starts at
+       `gp_t_start` = 0.003·t0 (the feasible-phase reheat).
+       - Converter matters most (top-24, seed 0): GP positions HPWL gap 0.31 (≈1.5%
+         overlap); anchor-only insertion → packed seed 0.98 / area gap 2.07; row-based
+         (every row head lands in the x = 0 column, so columns overflow) 1.33 / 2.97;
+         packing-evaluated insertion 0.61 / 1.25 (still ~17% overflow, LB/RT collide at the
+         BR / TL corners).
+       - Start temperature (top-24 @400, 4 seeds, mean): no GP 1.543; t_start 1.0 1.565,
+         0.2 1.503, 0.05 1.499, 0.02 1.467, 0.003 **1.452**, 0.001 1.454, 0.0003 1.491. A
+         normal start scrambles the seed. gp_iters 1000 and reheat_on_fail 0.01: no gain.
+       - All 100 cases (seeds 0 / 1): @400 1.620 / 1.531 → **1.461 / 1.469**
+         (runtime 30.1 → 36.5 s total, +20% from the converter's trial packings);
+         @1600 1.418 / 1.383 → **1.334 / 1.353**. GP @400 ≈ no-GP @800 (1.467, 62 s).
+         Top-24 @400: HPWL gap 0.578 → 0.530, area gap 0.341 → 0.320, heaviest-net
+         ratio 2.59 → 2.35, whitespace 38.8% → 36.7%.
+       Next: the converter loses half of GP's HPWL advantage (0.31 → 0.61) and leaves
+       overflow; whitespace (~37% vs GT 3.6%) is untouched. Candidates: legalize GP first
+       (remove the residual overlap), then convert; GP aware of the LB/RT split (keep the
+       BR / TL corner regions consistent with the two trees); cheaper converter (fewer
+       trial packings) to win back runtime.
    Measure the area gap vs. baseline on the largest validation cases before adding
    more machinery.
 

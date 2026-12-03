@@ -33,6 +33,9 @@ public:
     // of tree t becomes its root; otherwise any content allowed in t.
     void build(BStarTree& tree, const std::vector<int>& contents, int n_trees,
                const std::vector<Req>& req, Rng& rng);
+    // Requirement-preserving placement of `content` (in tree t) as a child of `host`:
+    // whether host may take it, and on which sides (row -> left only, col -> right only).
+    static bool side_allowed(const Req& r, bool as_left) { return !((r.row && !as_left) || (r.col && as_left)); }
     // Random requirement-preserving swap / move. Return false if nothing changed.
     bool swap(BStarTree& tree, const std::vector<Req>& req, Rng& rng);
     bool move(BStarTree& tree, const std::vector<Req>& req, Rng& rng);

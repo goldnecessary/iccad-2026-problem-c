@@ -20,6 +20,7 @@ find_package(pybind11 CONFIG REQUIRED)
 add_library(fp_core STATIC
   src/bstar.cpp
   src/feasibility.cpp
+  src/global_place.cpp
   src/metrics.cpp
   src/packing.cpp
   src/sa.cpp

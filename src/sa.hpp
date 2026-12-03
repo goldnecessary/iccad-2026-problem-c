@@ -41,6 +41,10 @@ struct SAOptions {
     bool anchored_islands = true;  // clusters with a preplaced member: anchored islands
     bool in_place_islands = true;  // root / corner islands packed around obstacles in place
     int pin_patience = 1;          // failed phases at a fully pinned outline before growing
+    bool gp_init = true;           // seed the forest by global placement (WA wirelength)
+    int gp_iters = 400;            // global placement iterations
+    double gp_lambda_max = 200;    // final overlap weight of global placement
+    double gp_t_start = 0.003;     // first-phase start temperature after a GP seed, x t0
 };
 
 struct PhaseLog {
@@ -56,6 +60,9 @@ struct SAStats {
     double best_hpwl = 0, best_area = 0;
     bool found_feasible = false;
     long req_rejects = 0;  // moves undone because a boundary requirement broke (bug if > 0)
+    // Global placement seed diagnostics: HPWL of the GP positions (overlapping), and HPWL /
+    // bbox area / violation of the packed forest built from them (0 without a GP seed).
+    double gp_hpwl = 0, seed_hpwl = 0, seed_area = 0, seed_violation = 0;
     std::vector<PhaseLog> phases;
 };
 

@@ -58,6 +58,10 @@ def main():
     ap.add_argument("--no-anchored", action="store_true", help="M4 behavior: no anchored islands")
     ap.add_argument("--no-in-place", action="store_true", help="M5a behavior: rigid root/corner islands")
     ap.add_argument("--pin-patience", type=int, default=1)
+    ap.add_argument("--no-gp", action="store_true", help="M5 behavior: random initial forest, no GP seed")
+    ap.add_argument("--gp-iters", type=int, default=400)
+    ap.add_argument("--gp-lambda-max", type=float, default=200.0)
+    ap.add_argument("--gp-t-start", type=float, default=0.003)
     ap.add_argument("--threads", type=int, default=os.cpu_count())
     ap.add_argument("--label", default="run")
     ap.add_argument("--verbose", action="store_true")
@@ -74,7 +78,9 @@ def main():
                          continuous_schedule=args.continuous, t_final=args.t_final,
                          enforce_boundary=not args.no_boundary, use_islands=not args.no_islands,
                          anchored_islands=not args.no_anchored,
-                         in_place_islands=not args.no_in_place, pin_patience=args.pin_patience)
+                         in_place_islands=not args.no_in_place, pin_patience=args.pin_patience,
+                         gp_init=not args.no_gp, gp_iters=args.gp_iters,
+                         gp_lambda_max=args.gp_lambda_max, gp_t_start=args.gp_t_start)
 
     def work(i):
         c = cases[i]

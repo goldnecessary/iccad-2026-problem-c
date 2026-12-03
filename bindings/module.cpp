@@ -160,7 +160,11 @@ PYBIND11_MODULE(fpcore, m) {
         .def_readwrite("use_islands", &fp::SolveOptions::use_islands)
         .def_readwrite("anchored_islands", &fp::SolveOptions::anchored_islands)
         .def_readwrite("in_place_islands", &fp::SolveOptions::in_place_islands)
-        .def_readwrite("pin_patience", &fp::SolveOptions::pin_patience);
+        .def_readwrite("pin_patience", &fp::SolveOptions::pin_patience)
+        .def_readwrite("gp_init", &fp::SolveOptions::gp_init)
+        .def_readwrite("gp_iters", &fp::SolveOptions::gp_iters)
+        .def_readwrite("gp_lambda_max", &fp::SolveOptions::gp_lambda_max)
+        .def_readwrite("gp_t_start", &fp::SolveOptions::gp_t_start);
 
     m.def(
         "solve",
@@ -202,6 +206,10 @@ PYBIND11_MODULE(fpcore, m) {
             d["last_outline"] = py::make_tuple(r.last_w, r.last_h);
             d["moves"] = r.stats.moves;
             d["req_rejects"] = r.stats.req_rejects;
+            d["gp_hpwl"] = r.stats.gp_hpwl;
+            d["seed_hpwl"] = r.stats.seed_hpwl;
+            d["seed_area"] = r.stats.seed_area;
+            d["seed_violation"] = r.stats.seed_violation;
             d["accepted"] = r.stats.accepted;
             d["seconds"] = r.stats.seconds;
             return d;
