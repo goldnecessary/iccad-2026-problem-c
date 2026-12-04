@@ -474,6 +474,16 @@ Current standing (all 100 cases @1600 moves/block): score ~1.40, quality ~1.25, 
        area gap 1.28 → 0.98, top-24 8 seeds 1.474 → 1.451 (area gap 0.288 → 0.265; final HPWL
        gap unchanged 0.518 → 0.527). The rest is obstacles at the chain ends (TL / BR corner
        items, edge preplaced): flattened + no obstacles gives LB y 1.00, RT x 0.80.
+       **Where GP's advantage is lost** (per-phase trace, top-24, 4 seeds): phase 0 is
+       feasible in only 1% of runs (with or without GP: the 15% outline is too tight); each
+       failed phase grows the outline x1.05 and reheats to 0.05·t0, and the first feasible
+       layouts (phases 1–3) have HPWL gap 0.71–0.81, worse than the start seed (0.64). The
+       outline settles near area gap 0.30 by phase 6; final HPWL gap 0.50 (GP) vs 0.57.
+       `gp_fit_outline` (grow the outline until the start seed fits, then only shrink;
+       `outline_shrink` sets the step) fails: the seed only fits at ~11x the baseline area
+       (median area gap 10.7; 2.2 with gp_edge_fill 0.7) because the LB and RT trees each
+       overrun the far side and overlap; 14 phases then shrink only to area gap 4–7.
+       The start seed itself must become compact.
        Full flow review and open problems: `analysis/FLOW_REVIEW.md`.
    Measure the area gap vs. baseline on the largest validation cases before adding
    more machinery.

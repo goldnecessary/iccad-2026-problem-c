@@ -171,7 +171,9 @@ PYBIND11_MODULE(fpcore, m) {
         .def_readwrite("gp_corner_pull", &fp::SolveOptions::gp_corner_pull)
         .def_readwrite("gp_whitespace", &fp::SolveOptions::gp_whitespace)
         .def_readwrite("gp_diag", &fp::SolveOptions::gp_diag)
-        .def_readwrite("gp_edge_fill", &fp::SolveOptions::gp_edge_fill);
+        .def_readwrite("gp_edge_fill", &fp::SolveOptions::gp_edge_fill)
+        .def_readwrite("gp_fit_outline", &fp::SolveOptions::gp_fit_outline)
+        .def_readwrite("outline_shrink", &fp::SolveOptions::outline_shrink);
 
     m.def(
         "solve",
@@ -228,6 +230,7 @@ PYBIND11_MODULE(fpcore, m) {
                 d["seed_H"] = r.stats.seed_H;
                 d["gp_exact_links"] = r.stats.gp_exact_links;
                 d["diag_ext"] = r.stats.diag_ext;
+                d["fit_area"] = r.stats.fit_area;
                 d["gp_fallback_links"] = r.stats.gp_fallback_links;
             }
             d["accepted"] = r.stats.accepted;

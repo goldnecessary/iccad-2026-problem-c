@@ -205,6 +205,16 @@ public:
         bool last_failed = false;
         bool pins_broken = false;
         int pinned_failures = 0;
+        if (gp && opt_.gp_fit_outline) {
+            // Fit first: grow the outline (no SA) until the start seed packs without overflow
+            // or LB/RT overlap, so the first phase is feasible and the loop only shrinks.
+            for (int k = 0; k < 60 && !evaluate().feasible(); ++k) {
+                if (w_pin_ > 0 && h_pin_ > 0) pins_broken = true;
+                A = W_ * H_ * 1.05;
+                set_outline(A, pins_broken);
+            }
+            res.stats.fit_area = W_ * H_;
+        }
 
         for (int ph = 0; ph < phases; ++ph) {
             // Temperature: one continuous schedule, or per-phase t_hi -> t_final with a
@@ -272,7 +282,7 @@ public:
                     pins_broken = true;
             }
             if (lo > 0 && hi > 0) A = std::sqrt(lo * hi);
-            else if (hi > 0) A = hi * 0.96;
+            else if (hi > 0) A = hi * opt_.outline_shrink;
             else A = A_now * 1.05;
             set_outline(A, pins_broken);
 
