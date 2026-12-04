@@ -510,6 +510,8 @@ Current standing (all 100 cases @1600 moves/block): score ~1.40, quality ~1.25, 
        penalty squeezed hardest, so the need is underestimated (~x1.01 per phase) and the
        outline never catches up (case 99, fully pinned, never feasible → 9.79); with a x1.05
        floor (`grow_min`) it only ties the old default (1.465). `reheat_on_fail` 0.01: 1.478.
+       M6 design history + step-by-step flow after GP (Chinese): `analysis/M6_GP.md`; M5d vs M6
+       averages: top-24 8 seeds 1.575 -> 1.415, all 100 (2 seeds) 1.575 -> 1.402.
        Full flow review and open problems: `analysis/FLOW_REVIEW.md`.
    Measure the area gap vs. baseline on the largest validation cases before adding
    more machinery.

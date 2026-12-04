@@ -172,6 +172,8 @@ GP 位置的 HPWL gap 是 0.31，比最終結果 0.52 好。轉換成樹時就�
 
 ## 5. 重現
 
+- M6 的設計過程與 GP 之後每個步驟的細節：[M6_GP.md](M6_GP.md)。
+
 - 診斷開關：`SolveOptions.gp_diag`（1 = 轉換時不放障礙物，2 = 忽略 boundary 要求，4 = 沒有 boundary 要求的 item 不進邊界鏈）。
 - `solve_detailed` 會輸出：`diag_ext`（GP / 壓緊 / 壓緊 + 障礙物 / 轉換後的樹延伸比例）、`seed_positions`、`gp_positions`、`seed_tree_of`。
 - 新預設：`reheat_on_fail = 0.003`、`grow_mode = 2`、`gp_edge_fill = 0.8`、`gp_edge_obs = true`。M6 原本的行為：`reheat_on_fail=0.05 grow_mode=0 gp_edge_fill=0 gp_edge_obs=0`。
