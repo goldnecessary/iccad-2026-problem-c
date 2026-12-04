@@ -49,7 +49,7 @@ def main():
     ap.add_argument("--init-whitespace", type=float, default=0.15)
     ap.add_argument("--penalty-ramp", type=float, default=8.0)
     ap.add_argument("--reheat", type=float, default=0.003)
-    ap.add_argument("--reheat-on-fail", type=float, default=0.05)
+    ap.add_argument("--reheat-on-fail", type=float, default=0.003)
     ap.add_argument("--area-weight", type=float, default=1.0)
     ap.add_argument("--continuous", action="store_true", help="one cooling schedule across phases")
     ap.add_argument("--t-final", type=float, default=1e-4)

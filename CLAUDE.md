@@ -484,6 +484,32 @@ Current standing (all 100 cases @1600 moves/block): score ~1.40, quality ~1.25, 
        (median area gap 10.7; 2.2 with gp_edge_fill 0.7) because the LB and RT trees each
        overrun the far side and overlap; 14 phases then shrink only to area gap 4–7.
        The start seed itself must become compact.
+       **Failed-phase handling + obstacle-aware edge budget (new defaults).** Three changes:
+       (a) `reheat_on_fail` 0.05 → **0.003**: a failed phase no longer reheats, so the GP
+       arrangement survives the early failed phases; (c) `grow_mode` **2**: a failed phase still
+       grows the area x1.05, but only on the side(s) that overflow (split by the log of each
+       side's needed factor, measured from the phase's least-violating state; overlap spread over
+       both), so the aspect ratio follows the layout (`aspect_` member); (1) `gp_edge_fill`
+       **0.8** + `gp_edge_obs` **true**: the edge budget is 0.8 · edge minus fixed-shape /
+       corner-coded edge blocks minus the union span of obstacles (preplaced, corner items,
+       anchored islands) within ~one block size of the edge. Top-24 @400, 8 seeds:
+       | variant | score | HPWL gap | area gap | seed area gap |
+       |---|---|---|---|---|
+       | old default | 1.474 | 0.518 | 0.288 | 1.28 |
+       | a | 1.446 | 0.460 | 0.303 | 1.30 |
+       | c | 1.465 | 0.522 | 0.264 | 1.28 |
+       | edge 0.8 + obstacles | 1.456 | 0.525 | 0.243 | 0.94 |
+       | a + c | 1.425 | 0.454 | 0.278 | 1.30 |
+       | a + edge 0.8 + obstacles | 1.433 | 0.459 | 0.259 | 0.94 |
+       | **a + c + edge 0.8 + obstacles (default)** | **1.415** | 0.457 | 0.254 | 0.94 |
+       | a + c + edge 0.75 / 0.9 + obstacles | 1.418 / 1.426 | 0.457 / 0.455 | 0.258 / 0.256 | 0.91 / 1.05 |
+       All 100 cases (seeds 0 / 1): 1.461 / 1.469 → **1.393 / 1.411** (HPWL gap 0.390 → 0.351,
+       area gap 0.230 → 0.218), same runtime. The HPWL gain is almost all from (a); (c) and the
+       edge budget mostly cut area. Rejected: (b) `grow_mode` 1 / 3 = grow the area to the
+       measured need (1.662 / 1.635): the least-violating state of a failed phase is the one the
+       penalty squeezed hardest, so the need is underestimated (~x1.01 per phase) and the
+       outline never catches up (case 99, fully pinned, never feasible → 9.79); with a x1.05
+       floor (`grow_min`) it only ties the old default (1.465). `reheat_on_fail` 0.01: 1.478.
        Full flow review and open problems: `analysis/FLOW_REVIEW.md`.
    Measure the area gap vs. baseline on the largest validation cases before adding
    more machinery.

@@ -37,6 +37,7 @@ double overflow_area(const Rect& r, double W, double H) {
 
 struct Eval {
     double hpwl = 0, area = 0, violation = 0;  // violation = overflow + overlap area
+    double overlap = 0;                         // the overlap part of violation
     int bviol = 0;  // boundary-code violations left over (structural conflicts)
     bool feasible() const { return violation <= 0; }
 };
@@ -160,6 +161,7 @@ public:
     SAResult run() {
         const auto start = Clock::now();
         SAResult res;
+        aspect_ = opt_.aspect;
         double A = (1 + opt_.init_whitespace) * block_area_;
         set_outline(A);
         if (forest_.size() == 0) {  // everything preplaced (or corner-pinned)
@@ -240,6 +242,7 @@ public:
             Candidate phase_best;
             bool phase_feasible = false;
             double min_violation = cur.violation;
+            measure_need(cur);
             if (cur.feasible()) offer(cur, phase_best, phase_feasible);
 
             for (long st = 0; st < stages; ++st) {
@@ -253,7 +256,10 @@ public:
                         cur = e;
                         cur_cost = c;
                         ++res.stats.accepted;
-                        min_violation = std::min(min_violation, e.violation);
+                        if (e.violation < min_violation) {
+                            min_violation = e.violation;
+                            measure_need(e);
+                        }
                         if (cur.feasible()) offer(cur, phase_best, phase_feasible);
                     } else {
                         restore();
@@ -281,9 +287,10 @@ public:
                 if (w_pin_ > 0 && h_pin_ > 0 && !pins_broken && ++pinned_failures >= opt_.pin_patience)
                     pins_broken = true;
             }
+            if (!phase_feasible && opt_.grow_mode > 0) adapt_aspect(pins_broken);
             if (lo > 0 && hi > 0) A = std::sqrt(lo * hi);
             else if (hi > 0) A = hi * opt_.outline_shrink;
-            else A = A_now * 1.05;
+            else A = grow_area(A_now, pins_broken);
             set_outline(A, pins_broken);
 
             if (opt_.time_limit > 0 &&
@@ -509,7 +516,10 @@ private:
             const Shape d = shapes_.dims(v);
             shapes_.set_width(v, std::sqrt(d.w * d.h));
         }
-        if (opt_.gp_edge_fill > 0) fit_edges();
+        if (opt_.gp_edge_fill > 0) {
+            if (opt_.gp_edge_obs) evaluate();  // obstacle positions for the edge budget
+            fit_edges();
+        }
         evaluate();      // positions of the fixed parts + last_obstacles_
         build_geoms();   // local island geometry (evaluate may have packed roots in place)
 
@@ -734,9 +744,35 @@ private:
             const double edge = vertical ? H_ : W_;
             double fixed_len = 0, soft_len = 0;
             std::vector<int> vars;
+            std::vector<char> is_obs(p_.n(), 0);
+            if (opt_.gp_edge_obs) {
+                // Obstacles near this edge (preplaced, corner items, anchored islands) block
+                // the boundary chain: subtract the union of their spans along the edge.
+                for (const auto* v : {&obstacles_, &corner_blocks_, &anchored_blocks_})
+                    for (int b : *v) is_obs[b] = 1;
+                const double d = std::sqrt(block_area_ / std::max(1, p_.n()));
+                std::vector<std::pair<double, double>> span;
+                for (int b = 0; b < p_.n(); ++b) {
+                    if (!is_obs[b]) continue;
+                    const Rect& r = placement_[b];
+                    const bool near = bit == kLeft ? r.x < d : bit == kRight ? r.x2() > W_ - d
+                                    : bit == kBottom ? r.y < d : r.y2() > H_ - d;
+                    if (!near) continue;
+                    const double a0 = std::max(0.0, vertical ? r.y : r.x);
+                    const double a1 = std::min(edge, vertical ? r.y2() : r.x2());
+                    if (a1 > a0) span.push_back({a0, a1});
+                }
+                std::sort(span.begin(), span.end());
+                double end = -1;
+                for (const auto& [a0, a1] : span) {
+                    if (a1 <= end) continue;
+                    fixed_len += a1 - std::max(a0, end);
+                    end = a1;
+                }
+            }
             for (int b = 0; b < p_.n(); ++b) {
                 const Block& bl = p_.blocks[b];
-                if (!(bl.boundary & bit) || bl.preplaced) continue;
+                if (!(bl.boundary & bit) || bl.preplaced || is_obs[b]) continue;
                 const Shape sh = shapes_.shape(b);
                 const double len = vertical ? sh.h : sh.w;
                 const int v = shapes_.var_of(b);
@@ -939,6 +975,58 @@ private:
     }
 
     // ---- Outline ------------------------------------------------------------------------------
+    // Outline the current (evaluated) state would need: each tree's extent from its corner,
+    // plus the overlap area (LB/RT and corner items) that has no single direction.
+    void measure_need(const Eval& e) {
+        double nw = W_, nh = H_;
+        for (int b : lb_blocks_) {
+            nw = std::max(nw, placement_[b].x2());
+            nh = std::max(nh, placement_[b].y2());
+        }
+        for (int b : anchored_blocks_) {
+            nw = std::max(nw, placement_[b].x2());
+            nh = std::max(nh, placement_[b].y2());
+        }
+        for (int b : rt_blocks_) {
+            nw = std::max(nw, W_ - placement_[b].x);
+            nh = std::max(nh, H_ - placement_[b].y);
+        }
+        need_w_ = nw;
+        need_h_ = nh;
+        need_ov_ = e.overlap;
+    }
+    bool w_pinned(bool pins_broken) const { (void)pins_broken; return w_pin_ > 0; }
+    bool h_pinned(bool pins_broken) const { return h_pin_ > 0 && !(pins_broken && w_pin_ > 0); }
+    // Needed growth factors per side (1 on a pinned side), the overlap spread over both.
+    void need_factors(bool pins_broken, double& fx, double& fy) const {
+        fx = w_pinned(pins_broken) ? 1.0 : std::max(1.0, need_w_ / W_);
+        fy = h_pinned(pins_broken) ? 1.0 : std::max(1.0, need_h_ / H_);
+        const double a = W_ * fx * H_ * fy;
+        const double g = (a + need_ov_) / a;  // overlap: grow the free sides evenly
+        const bool fw = !w_pinned(pins_broken), fh = !h_pinned(pins_broken);
+        if (fw && fh) { fx *= std::sqrt(g); fy *= std::sqrt(g); }
+        else if (fw) fx *= g;
+        else if (fh) fy *= g;
+    }
+    void adapt_aspect(bool pins_broken) {
+        if (opt_.grow_mode < 2) return;
+        double fx, fy;
+        need_factors(pins_broken, fx, fy);
+        if (opt_.grow_mode == 2) {  // fixed x1.05 area, split by the log of the needed factors
+            const double lx = std::log(fx), ly = std::log(fy);
+            const double g = std::log(1.05);
+            if (lx + ly > 1e-12) { fx = std::exp(g * lx / (lx + ly)); fy = std::exp(g * ly / (lx + ly)); }
+            else fx = fy = std::sqrt(1.05);
+        }
+        aspect_ = (W_ * fx) / (H_ * fy);
+    }
+    double grow_area(double A_now, bool pins_broken) const {
+        if (opt_.grow_mode == 0 || opt_.grow_mode == 2) return A_now * 1.05;
+        double fx, fy;
+        need_factors(pins_broken, fx, fy);
+        return A_now * std::clamp(fx * fy, opt_.grow_min, std::max(opt_.grow_min, opt_.grow_cap));
+    }
+
     void set_outline(double A, bool pins_broken = false) {
         const bool wp = w_pin_ > 0, hp = h_pin_ > 0 && !(pins_broken && wp);
         double W, H;
@@ -954,7 +1042,7 @@ private:
         } else {
             // Target aspect first; if one side hits its lower bound, give the other side
             // A / bound so the outline area still follows A.
-            W = std::sqrt(A * opt_.aspect);
+            W = std::sqrt(A * aspect_);
             H = A / W;
             if (H < h_min_) {
                 H = h_min_;
@@ -1083,10 +1171,10 @@ private:
         for (int b : rt_blocks_) e.violation += overflow_area(placement_[b], W_, H_);
         if (opt_.mode == PackMode::kOverlap)
             for (int a : lb_blocks_)
-                for (int b : rt_blocks_) e.violation += overlap_area(placement_[a], placement_[b]);
+                for (int b : rt_blocks_) e.overlap += overlap_area(placement_[a], placement_[b]);
         for (int a : corner_blocks_) {  // pinned corners vs outline and preplaced blocks
             e.violation += overflow_area(placement_[a], W_, H_);
-            for (int o : obstacles_) e.violation += overlap_area(placement_[a], placement_[o]);
+            for (int o : obstacles_) e.overlap += overlap_area(placement_[a], placement_[o]);
         }
         for (int a : anchored_blocks_) e.violation += overflow_area(placement_[a], W_, H_);
         // Anchored islands: members route around obstacles, which voids the clamp proof,
@@ -1101,7 +1189,8 @@ private:
         }
         for (size_t i = 0; i < corner_blocks_.size(); ++i)  // TL vs BR items
             for (size_t j = i + 1; j < corner_blocks_.size(); ++j)
-                e.violation += overlap_area(placement_[corner_blocks_[i]], placement_[corner_blocks_[j]]);
+                e.overlap += overlap_area(placement_[corner_blocks_[i]], placement_[corner_blocks_[j]]);
+        e.violation += e.overlap;
         return e;
     }
 
@@ -1324,6 +1413,8 @@ private:
     size_t movable_count_ = 0;
     int n_trees_ = 1;
     bool constrained_ = false;
+    double aspect_ = 1.0;  // current target W/H of free dimensions (grow_mode 2 / 3 adapt it)
+    double need_w_ = 0, need_h_ = 0, need_ov_ = 0;  // outline the least-violating state needs
     std::vector<int> obstacles_, lb_blocks_, rt_blocks_, corner_blocks_, coded_;
     std::vector<int> anchored_blocks_, anchored_packed_, group_rects_, idx_;
     int in_place_split_ = 0;

@@ -32,7 +32,8 @@ struct SAOptions {
     double penalty = 10.0;         // weight of (overflow + overlap area) / area_ref
     double penalty_ramp = 8.0;     // penalty multiplier over one phase
     double reheat = 0.003;         // start temperature of a phase after a feasible one, x t0
-    double reheat_on_fail = 0.05;  // start temperature of a phase after an infeasible one, x t0
+    double reheat_on_fail = 0.003; // start temperature of a phase after an infeasible one, x t0
+                                   // (0.05 scrambled the GP seed in the early failed phases)
     bool continuous_schedule = false;  // one t0 -> t_final schedule across phases (no reheat)
     double t_final = 1e-4;         // final temperature, x t0
     double area_weight = 1.0;      // weight of area / area_ref in the SA cost (0 = ignore)
@@ -50,11 +51,17 @@ struct SAOptions {
     int gp_cands = 8;              // child links tried per inserted item (gp_convert 0 / 1)
     double gp_ov_weight = 2;       // overflow weight of HPWL-scored insertion (x HPWL / outline side)
     double gp_corner_pull = 0;     // tree-aware GP: pull toward the tree's corner (2nd half)
-    double gp_whitespace = -1;
-    double gp_edge_fill = 0;       // seed: flatten edge-coded soft blocks to fill <= this of their edge (0 = off)
+    double gp_whitespace = -1;     // GP / converter outline whitespace (< 0: the current outline)
+    double gp_edge_fill = 0.8;     // seed: flatten edge-coded soft blocks to fill <= this of their edge (0 = off)
     bool gp_fit_outline = false;   // after the GP seed, grow the outline until the seed fits
     double outline_shrink = 0.96;  // outline area step after a feasible phase (until bracketed)
-    int gp_diag = 0;               // diagnostics: 1 = converter packs without obstacles, 2 = ignores requirements     // GP / converter outline whitespace (< 0: the current outline)
+    int gp_diag = 0;               // diagnostics: 1 = converter packs without obstacles, 2 = ignores requirements
+    bool gp_edge_obs = true;       // edge fill budget also subtracts obstacles along the edge
+    int grow_mode = 2;             // after a failed phase (unbracketed): 0 = area x1.05, 1 = area to the
+                                   // measured need (fixed aspect), 2 = x1.05 on the overflowing side(s),
+                                   // 3 = each side to its measured need
+    double grow_cap = 1.3;         // max area factor per failed phase (grow_mode 1 / 3)
+    double grow_min = 1.01;        // min area factor per failed phase (grow_mode 1 / 3)
 };
 
 struct PhaseLog {
