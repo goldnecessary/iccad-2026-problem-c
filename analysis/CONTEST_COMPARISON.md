@@ -1,4 +1,43 @@
-# Our results vs the ICCAD 2026 Problem C winners (as of M5d, commit 346a0ab)
+# Our results vs the ICCAD 2026 Problem C winners
+
+## 最新比較：M5 / M6 / M7a vs 前三名（2026-12-05，commit 149780a）
+
+不計 runtime factor（RF = 1）。分數越低越好。
+
+| 方法 | score（亂數seed 0 / 1） | 平均 | quality | 違規倍率 | 加權 HPWL gap | 加權 area gap | 總 runtime（100 case） | k ≥ 101 平均每個 case |
+|---|---|---|---|---|---|---|---|---|
+| 做到 M5 | 1.620 / 1.531 | 1.575 | 1.488 | ×1.058 | 0.617 | 0.359 | 27.3 s | 0.68 s |
+| 做到 M6 | 1.393 / 1.411 | 1.402 | 1.353 | ×1.036 | 0.442 | 0.264 | 29.1 s | 0.71 s |
+| **做到 M7a（M6 + compaction）** | 1.368 / 1.374 | **1.371** | 1.325 | ×1.034 | 0.418 | 0.233 | 29.1 s | 0.71 s |
+| 第 1 名 cadc1087 | 正式分數 0.7495 | **≤ 1.071** | – | – | – | – | 28.20 s | 約 0.3 s |
+| 第 2 名 cadc1088 | 正式分數 0.7530 | **≤ 1.076** | – | – | – | – | 25.17 s | – |
+| 第 3 名 cadc1052 | 正式分數 0.7573 | **≤ 1.082** | – | – | – | – | 31.07 s | – |
+
+**我們的數字：**
+- 驗證集 100 個 case，400 moves/block，亂數seed 0 和 1。
+- gap、quality、違規倍率都用官方的 e^(n/12) 權重加權。
+- runtime 是每個 case 依序求解（不平行）的時間加總，在本 repo 的工作站上量測。
+- 設定：
+  - M5 = `gp_init=0 reheat_on_fail=0.05 grow_mode=0 gp_edge_fill=0 gp_edge_obs=0 compact=0`
+  - M6 = `compact=0`
+  - M7a = 預設值
+- 重現：`.venv/bin/python analysis/method_comparison.py`。原始結果在 `analysis/data/method_comparison/`。
+
+**前幾名不含 runtime factor 的分數只能推算：**
+- 正式分數 = quality × 違規倍率 × max(0.7, RF^0.3)，前兩項都 ≥ 1。所以不含 runtime 的分數介於 1.0 和「正式分數 ÷ 0.7」之間，表中寫的是這個上限。
+- 他們很可能剛好在 0.7 的下限，所以真實值大概就在 1.07 左右。
+- 他們的分數是隱藏 test set、主辦方的機器；我們是驗證集、自己的工作站。兩者不能直接一對一比較。
+
+**解讀：**
+1. **M5 → M6（GP + 外框處理）：** 1.575 → 1.402（少了 0.173），是目前最大的一步。
+2. **M6 → M7a（compaction）：** 1.402 → 1.371（少了 0.031），runtime 幾乎不變。
+3. **跟前幾名的差距幾乎都在 quality**（1.325 vs 約 1.07），違規倍率只有 ×1.034。加權 HPWL gap 0.42 的影響大約是 area gap 0.23 的兩倍。
+4. **runtime 已經和前三名在同一個量級**（29 s vs 25–31 s），所以之後要在不增加時間的前提下提高 quality。
+5. **正式評分粗估：** 假設 runtime 中位數總共約 90 s（從前幾名推算），我們的 RF 約 0.32，正式分數約 1.371 × 0.71 ≈ 0.97。這個估計很粗略：中位數和比賽機器都不知道。
+
+---
+
+## Earlier analysis (as of M5d, commit 346a0ab)
 
 Reproduce: the sweep commands in the docstring of `analysis/contest_comparison.py`, then
 `.venv/bin/python analysis/contest_comparison.py` (prints the tables below, writes

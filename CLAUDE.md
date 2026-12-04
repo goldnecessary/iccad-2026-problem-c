@@ -528,6 +528,10 @@ Current standing (all 100 cases @1600 moves/block): score ~1.40, quality ~1.25, 
        cannot break long chains. Its main effect is moving whitespace to a corner and the RT
        blocks toward the LB tree (shorter nets). Next: compaction inside the SA evaluation, so
        the SA sees compacted area and avoids long chains.
+       **Standing (2026-12-05, all 100, RF = 1, 2 seeds, serial runtime):** M5 1.575 (27.3 s),
+       M6 1.402 (29.1 s), M7a 1.371 (29.1 s); top-3 contestants <= 1.071 / 1.076 / 1.082 (official
+       score / 0.7) at 25–31 s. Table + caveats: `analysis/CONTEST_COMPARISON.md` (top section);
+       rerun with `analysis/method_comparison.py`.
    Measure the area gap vs. baseline on the largest validation cases before adding
    more machinery.
 
