@@ -12,7 +12,8 @@ Branch `gp-init`。M5d 之後的第一個大步驟。目標是**降低線長**�
 | | top-24 score（8 個亂數seed） | 全部 100 case（亂數seed 0 / 1） | top-24 HPWL gap | top-24 area gap |
 |---|---|---|---|---|
 | M5d（沒有 GP） | 1.575 | 1.620 / 1.531（平均 1.575） | 0.583 | 0.349 |
-| **M6（目前預設）** | **1.415** | **1.393 / 1.411（平均 1.402）** | **0.457** | **0.254** |
+| **M6** | **1.415** | **1.393 / 1.411（平均 1.402）** | **0.457** | **0.254** |
+| M6 + compaction（目前預設，見 [COMPACTION.md](COMPACTION.md)） | 1.387 | 1.368 / 1.374（平均 1.371） | 0.433 | 0.229 |
 
 - 條件：400 moves/block。HPWL / area gap 是各 case 的簡單平均；score 是官方 e^(n/12) 加權平均。
 - 執行時間：全部 100 個 case 合計大約 30–40 s，和 M5 差不多。
@@ -88,6 +89,7 @@ Branch `gp-init`。M5d 之後的第一個大步驟。目標是**降低線長**�
    - 後面的 phase：
      - 可行 → 外框縮小，溫度 0.003·t0；
      - **失敗 → 外框面積 ×1.05，只加在溢出的那一邊**（`grow_mode` 2），**溫度仍是 0.003·t0，不加熱**（`reheat_on_fail`）。
+10. **compaction（M6 之後加的後處理）**：最終版面往左下壓縮，估計 cost 沒變差才採用（[COMPACTION.md](COMPACTION.md)）。
 
 ## 4. 設計過程（依時間順序）
 
@@ -194,6 +196,7 @@ top-24 @400，8 個亂數seed：
 | `gp_t_start` | 0.003 | 第一個 phase 的起始溫度（× t0） |
 | `gp_edge_fill` / `gp_edge_obs` | 0.8 / true | 貼邊 block 壓扁比例 / 預算是否扣掉障礙物 |
 | `reheat_on_fail` | 0.003 | 失敗 phase 之後的起始溫度（M5 是 0.05） |
+| `compact` | true | 後處理 compaction（[COMPACTION.md](COMPACTION.md)） |
 | `grow_mode` | 2 | 0 = ×1.05 固定長寬比，1 / 3 = 量測需求放大（不採用），2 = 只放大溢出的那一邊 |
 | `gp_convert`、`gp_cands`、`gp_ov_weight`、`gp_corner_pull`、`gp_whitespace`、`gp_fit_outline`、`gp_diag` | 0 / 8 / 2 / 0 / −1 / false / 0 | 4.2–4.4 的實驗選項 |
 

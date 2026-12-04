@@ -177,7 +177,8 @@ PYBIND11_MODULE(fpcore, m) {
         .def_readwrite("gp_edge_obs", &fp::SolveOptions::gp_edge_obs)
         .def_readwrite("grow_mode", &fp::SolveOptions::grow_mode)
         .def_readwrite("grow_cap", &fp::SolveOptions::grow_cap)
-        .def_readwrite("grow_min", &fp::SolveOptions::grow_min);
+        .def_readwrite("grow_min", &fp::SolveOptions::grow_min)
+        .def_readwrite("compact", &fp::SolveOptions::compact);
 
     m.def(
         "solve",

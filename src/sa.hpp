@@ -62,6 +62,7 @@ struct SAOptions {
                                    // 3 = each side to its measured need
     double grow_cap = 1.3;         // max area factor per failed phase (grow_mode 1 / 3)
     double grow_min = 1.01;        // min area factor per failed phase (grow_mode 1 / 3)
+    bool compact = true;           // post-process: constraint-graph compaction (kept if better)
 };
 
 struct PhaseLog {

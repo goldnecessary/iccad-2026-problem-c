@@ -513,6 +513,21 @@ Current standing (all 100 cases @1600 moves/block): score ~1.40, quality ~1.25, 
        M6 design history + step-by-step flow after GP (Chinese): `analysis/M6_GP.md`; M5d vs M6
        averages: top-24 8 seeds 1.575 -> 1.415, all 100 (2 seeds) 1.575 -> 1.402.
        Full flow review and open problems: `analysis/FLOW_REVIEW.md`.
+   M7. **Area phase.** a. ~~Post-process compaction~~ — done (`src/compaction.*`, option `compact`,
+       default on; details in Chinese: `analysis/COMPACTION.md`). After SA, 1D constraint-graph
+       compaction toward the lower-left, x then y, up to 4 rounds: pairs overlapping in the other
+       axis keep their order, preplaced blocks are fixed (blocks behind them stop), each cluster
+       keeps a spanning tree of its edge contacts (along-axis pairs stay abutting, stacked pairs
+       keep >= half their shared length), R / T blocks that touched the high edge are pulled back
+       to the new edge (all at once, else one at a time). Kept only if feasible and the estimated
+       official cost does not get worse. Top-24 @400, 8 seeds: 1.415 -> **1.387** (HPWL gap
+       0.457 -> 0.433, area gap 0.254 -> 0.229); all 100 (seeds 0 / 1): 1.393 / 1.411 ->
+       **1.368 / 1.374**; every seed improves; ms per case; violations not increased.
+       It saves only 1.7% bbox area (scanline upper bound 5.8%; 3.0% if preplaced could move;
+       3.2% with no cluster / preplaced / boundary constraints): order-preserving compaction
+       cannot break long chains. Its main effect is moving whitespace to a corner and the RT
+       blocks toward the LB tree (shorter nets). Next: compaction inside the SA evaluation, so
+       the SA sees compacted area and avoids long chains.
    Measure the area gap vs. baseline on the largest validation cases before adding
    more machinery.
 
