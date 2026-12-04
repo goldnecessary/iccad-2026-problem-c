@@ -431,11 +431,40 @@ Current standing (all 100 cases @1600 moves/block): score ~1.40, quality ~1.25, 
          @1600 1.418 / 1.383 → **1.334 / 1.353**. GP @400 ≈ no-GP @800 (1.467, 62 s).
          Top-24 @400: HPWL gap 0.578 → 0.530, area gap 0.341 → 0.320, heaviest-net
          ratio 2.59 → 2.35, whitespace 38.8% → 36.7%.
-       Next: the converter loses half of GP's HPWL advantage (0.31 → 0.61) and leaves
-       overflow; whitespace (~37% vs GT 3.6%) is untouched. Candidates: legalize GP first
-       (remove the residual overlap), then convert; GP aware of the LB/RT split (keep the
-       BR / TL corner regions consistent with the two trees); cheaper converter (fewer
-       trial packings) to win back runtime.
+       The converter loses half of GP's HPWL advantage (0.31 → 0.61) and leaves overflow.
+       **Converter experiments (all off by default, defaults reproduce the run above
+       exactly).** Options: `gp_convert` 0 = displacement-scored insertion (default),
+       1 = HPWL-scored insertion (placed items packed, the rest at GP positions, +
+       `gp_ov_weight` · relative overflow), 2 = legalize + compact each tree toward its corner
+       (`constraint_compact`: every pair separated along one axis, longest paths, obstacle
+       lower bounds) + exact B*-tree extraction (lowest item of each x = left child of an item
+       ending there, the rest right children of the next lower item; ~95% of links exact,
+       illegal ones fall back to insertion), 3 = 2 with HPWL scoring, 4 = compact + insertion
+       without extraction; `gp_corner_pull` = tree-aware GP (after half the iterations assign
+       trees, then linear gravity toward the tree's corner); `gp_whitespace` = run GP and the
+       first phase at a tighter outline. Top-24 @400, mean of 4 seeds (0–3) / 8 seeds:
+       | variant | seed HPWL gap | seeds 0–3 | seeds 0–7 | final HPWL gap (0–3) |
+       |---|---|---|---|---|
+       | no GP | – | 1.543 | – | 0.566 |
+       | 0 displacement insertion (default) | 0.64 | 1.452 | 1.474 | 0.513 |
+       | 1 HPWL insertion, ov 0.5 / 2 / 8 | 0.58–0.60 | 1.503 / 1.499 / 1.494 | 1.484 (ov 8) | 0.53–0.55 |
+       | 2 compact + exact extraction | 0.91 | 1.488 | – | 0.541 |
+       | 3 = 2 + HPWL scoring | 0.89 | 1.528 | – | 0.565 |
+       | 4 compact + insertion | 0.78 | 1.464 | 1.460 | 0.531 |
+       | corner pull 3 / 30 | 0.64 / 0.81 | 1.445 / 1.463 | 1.456 (3) | 0.511 / 0.543 |
+       | GP whitespace 0.06 / 0.10 | 0.65 | 1.526 / 1.478 | – | 0.571 / 0.543 |
+       Seed-to-seed spread is ±0.04 per run, so ±0.015 on an 8-seed mean: **none of the three
+       ideas beats the default**; the final HPWL gap stays 0.51–0.57 whatever the seed's gap.
+       Why: the converted seed overflows badly (bbox ≈ 2.2–2.7x baseline; each tree reaches
+       110% / 130% of the outline in x / y from its corner, while the GP positions of the same
+       items reach only 89%), and the near-frozen first SA phase spends itself removing that
+       overflow, which washes out the converter's HPWL differences (best seed HPWL, option 1,
+       ends worst-but-one). The inflation is B*-tree packing itself, not GP's shape (corner
+       pull leaves it unchanged): preorder packing puts a right child (above) after its
+       parent's whole left subtree, so a block overhanging to the right lands on top of
+       everything packed there; column / row chains stack items that GP put side by side;
+       obstacles (3–25 per case: preplaced, corner items, anchored islands) shift whole
+       chains. A converter can only help if the packed seed fits the outline.
    Measure the area gap vs. baseline on the largest validation cases before adding
    more machinery.
 

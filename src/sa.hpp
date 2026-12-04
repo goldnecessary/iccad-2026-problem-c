@@ -45,6 +45,12 @@ struct SAOptions {
     int gp_iters = 400;            // global placement iterations
     double gp_lambda_max = 200;    // final overlap weight of global placement
     double gp_t_start = 0.003;     // first-phase start temperature after a GP seed, x t0
+    int gp_convert = 0;            // GP -> forest: 0 displacement-scored insertion, 1 HPWL-scored
+                                   // insertion, 2 legalize + compact + exact extraction
+    int gp_cands = 8;              // child links tried per inserted item (gp_convert 0 / 1)
+    double gp_ov_weight = 2;       // overflow weight of HPWL-scored insertion (x HPWL / outline side)
+    double gp_corner_pull = 0;     // tree-aware GP: pull toward the tree's corner (2nd half)
+    double gp_whitespace = -1;     // GP / converter outline whitespace (< 0: the current outline)
 };
 
 struct PhaseLog {
@@ -63,6 +69,10 @@ struct SAStats {
     // Global placement seed diagnostics: HPWL of the GP positions (overlapping), and HPWL /
     // bbox area / violation of the packed forest built from them (0 without a GP seed).
     double gp_hpwl = 0, seed_hpwl = 0, seed_area = 0, seed_violation = 0;
+    Placement seed_placement, gp_placement;  // diagnostics: converted seed / raw GP positions
+    std::vector<int> seed_tree_of;
+    double seed_W = 0, seed_H = 0;
+    long gp_exact_links = 0, gp_fallback_links = 0;
     std::vector<PhaseLog> phases;
 };
 

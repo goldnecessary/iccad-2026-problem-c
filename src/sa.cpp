@@ -194,6 +194,7 @@ public:
         res.stats.t0 = t0;
         // Global placement seeds the forest; SA then starts cooler so it refines the seed
         // instead of scrambling it.
+        if (opt_.gp_init && opt_.gp_whitespace >= 0) set_outline((1 + opt_.gp_whitespace) * block_area_);
         const bool gp = opt_.gp_init && gp_seed();
 
         const long budget = std::max<long>(1, static_cast<long>(opt_.moves_per_block * n));
@@ -307,6 +308,13 @@ public:
         res.stats.seed_hpwl = seed_hpwl_;
         res.stats.seed_area = seed_area_;
         res.stats.seed_violation = seed_violation_;
+        res.stats.seed_placement = seed_pl_;
+        res.stats.gp_placement = gp_pl_;
+        res.stats.seed_tree_of = seed_tree_;
+        res.stats.seed_W = seed_W_;
+        res.stats.gp_exact_links = gp_exact_links_;
+        res.stats.gp_fallback_links = gp_fallback_links_;
+        res.stats.seed_H = seed_H_;
         if (opt_.verbose) log(res);
         return res;
     }
@@ -551,7 +559,26 @@ private:
         go.iters = opt_.gp_iters;
         go.lambda_max = opt_.gp_lambda_max;
         go.seed = opt_.seed;
-        const GPResult g = global_place(gi, nets, last_obstacles_, W_, H_, go);
+        std::vector<int> corner_of(m, -1);
+        GPResult g;
+        if (opt_.gp_corner_pull > 0 && n_trees_ > 1) {
+            // Tree-aware: spread first, assign each item a tree, then pull it to that corner.
+            go.f_end = 0.5;
+            g = global_place(gi, nets, last_obstacles_, W_, H_, go);
+            for (int k = 0; k < m; ++k) {
+                const int rt = items_[forest_items[k]].req.tree;
+                corner_of[k] = gi[k].corner =
+                    rt >= 0 ? rt : (g.center[k].x / W_ + g.center[k].y / H_ < 1 ? 0 : 1);
+            }
+            const std::vector<Point> c0 = g.center;
+            go.f_begin = 0.5;
+            go.f_end = 1;
+            go.init = &c0;
+            go.corner_pull = opt_.gp_corner_pull;
+            g = global_place(gi, nets, last_obstacles_, W_, H_, go);
+        } else {
+            g = global_place(gi, nets, last_obstacles_, W_, H_, go);
+        }
         gp_wl_ = g.wl;
         gp_overlap_ = g.overlap;
         {
@@ -562,6 +589,7 @@ private:
                     tmp[b] = Rect{g.center[k].x + off[b].x - sh.w / 2, g.center[k].y + off[b].y - sh.h / 2, sh.w, sh.h};
                 }
             gp_hpwl_ = hpwl(p_, tmp).total();
+            gp_pl_ = std::move(tmp);
         }
 
         // Tree per item: required, else the corner it is closer to.
@@ -573,7 +601,7 @@ private:
             const Rect wr{g.center[k].x - gi[k].w / 2, g.center[k].y - gi[k].h / 2, gi[k].w, gi[k].h};
             for (int t = 0; t < n_trees_; ++t) frame_rect[t][it] = to_frame(wr, t == 0 ? Frame::kLB : Frame::kRT, W_, H_);
             const int req_t = items_[it].req.tree;
-            tree_of[it] = req_t >= 0 ? req_t
+            tree_of[it] = req_t >= 0 ? req_t : corner_of[k] >= 0 ? corner_of[k]
                         : (n_trees_ == 1 || g.center[k].x / W_ + g.center[k].y / H_ < 1) ? 0 : 1;
             ++count[tree_of[it]];
         }
@@ -590,8 +618,53 @@ private:
             tree_of[pick] = t;
             ++count[t];
         }
+        if (opt_.gp_convert >= 2) {  // legalize + compact each tree toward its corner
+            for (int t = 0; t < n_trees_; ++t) {
+                std::vector<int> its;
+                std::vector<Rect> rs;
+                for (int it : forest_items)
+                    if (tree_of[it] == t) {
+                        its.push_back(it);
+                        rs.push_back(frame_rect[t][it]);
+                    }
+                std::vector<Rect> ob;
+                for (const Rect& o : last_obstacles_) ob.push_back(to_frame(o, t == 0 ? Frame::kLB : Frame::kRT, W_, H_));
+                constraint_compact(rs, ob);
+                for (size_t q = 0; q < its.size(); ++q) frame_rect[t][its[q]] = rs[q];
+            }
+        }
+        // Exact extraction (gp_convert 2 / 3): in a compacted layout every item's x is 0 or
+        // the right edge of another item, so the lowest item of each x is a left child of an
+        // item ending at that x, and the others are right children of the next lower item
+        // with the same x. Items whose link breaks a requirement fall back to insertion.
+        std::vector<std::pair<int, bool>> links;
+        if (opt_.gp_convert == 2 || opt_.gp_convert == 3) {
+            links.assign(items_.size(), {-1, false});
+            for (int t = 0; t < n_trees_; ++t) {
+                const auto& R = frame_rect[t];
+                std::vector<int> its;
+                for (int it : forest_items)
+                    if (tree_of[it] == t) its.push_back(it);
+                for (int j : its) {
+                    int below = -1, host = -1;
+                    for (int i : its) {
+                        if (i == j) continue;
+                        if (R[i].x == R[j].x && R[i].y < R[j].y && (below < 0 || R[i].y > R[below].y)) below = i;
+                        if (R[i].x + R[i].w == R[j].x) {
+                            const bool ok = R[i].y <= R[j].y;
+                            const bool hok = host >= 0 && R[host].y <= R[j].y;
+                            if (host < 0 || (ok && !hok) ||
+                                (ok == hok && std::abs(R[i].y - R[j].y) < std::abs(R[host].y - R[j].y)))
+                                host = i;
+                        }
+                    }
+                    if (below >= 0) links[j] = {below, false};
+                    else if (host >= 0) links[j] = {host, true};
+                }
+            }
+        }
         const BStarTree backup = forest_;
-        build_by_insertion(forest_items, tree_of, frame_rect);
+        build_by_insertion(forest_items, tree_of, frame_rect, gp_pl_, links.empty() ? nullptr : &links);
         if (!mover_.all_fit(forest_, item_req_)) {
             forest_ = backup;
             return false;
@@ -600,6 +673,13 @@ private:
         seed_hpwl_ = e.hpwl;
         seed_area_ = e.area;
         seed_violation_ = e.violation;
+        seed_pl_ = placement_;
+        seed_tree_.assign(p_.n(), -1);
+        for (int b : lb_blocks_) seed_tree_[b] = 0;
+        for (int b : rt_blocks_) seed_tree_[b] = 1;
+        for (int b : corner_blocks_) seed_tree_[b] = 2;
+        seed_W_ = W_;
+        seed_H_ = H_;
         return true;
     }
 
@@ -611,8 +691,13 @@ private:
     // with the least: own displacement + displacement of the items already placed +
     // overflow beyond the outline.
     void build_by_insertion(const std::vector<int>& items, const std::vector<int>& tree_of,
-                            const std::vector<std::vector<Rect>>& target) {
-        constexpr int kGpCandidates = 8;
+                            const std::vector<std::vector<Rect>>& target, const Placement& gp_world,
+                            const std::vector<std::pair<int, bool>>* links = nullptr) {
+        const int kGpCandidates = std::max(1, opt_.gp_cands);
+        const bool by_hpwl = opt_.gp_convert == 1 || opt_.gp_convert == 3;
+        // HPWL scoring: placed items at their packed positions, the rest at their GP positions.
+        Placement world = gp_world, trial_world;
+        const double hpwl_scale = std::max(gp_hpwl_, 1e-9);
         std::vector<int> roots(n_trees_, -1);
         for (int t = 0; t < n_trees_; ++t) {
             for (int it : items)
@@ -629,10 +714,13 @@ private:
             if (std::find(roots.begin(), roots.end(), it) == roots.end()) rest.push_back(it);
         std::stable_sort(rest.begin(), rest.end(), [&](int a, int b) {
             const Rect &ra = target[tree_of[a]][a], &rb = target[tree_of[b]][b];
+            if (links) return ra.x != rb.x ? ra.x < rb.x : ra.y < rb.y;  // hosts first
             return ra.x + ra.y < rb.x + rb.y;
         });
         order.insert(order.end(), rest.begin(), rest.end());
         forest_.init_roots(order, n_trees_);
+        std::vector<int> slot_of(items_.size(), -1);
+        for (size_t q = 0; q < order.size(); ++q) slot_of[order[q]] = static_cast<int>(q);
 
         std::vector<std::vector<Rect>> obs(n_trees_);
         for (const Rect& o : last_obstacles_)
@@ -657,6 +745,7 @@ private:
             pack_tree(forest_, t);
             placed[roots[t]] = item_rect(roots[t], scratch);
             is_placed[roots[t]] = 1;
+            for (int b : packed) world[b] = to_world(scratch[b], t == 0 ? Frame::kLB : Frame::kRT, W_, H_);
         }
         std::vector<BStarTree::SlotInfo> slots;
         struct Cand {
@@ -670,6 +759,20 @@ private:
             const Req& r = item_req_[it];
             const Rect& me = target[t][it];
             forest_.slot_info(slots);
+            bool linked = false;
+            if (links && (*links)[it].first >= 0) {  // exact link, if it is legal
+                const int host_it = (*links)[it].first;
+                const bool as_left = (*links)[it].second;
+                const int hs = slot_of[host_it];
+                if (hs >= 0 && hs < s && slots[hs].tree == t && can_host(r, slots[hs]) &&
+                    TreeMover::side_allowed(r, as_left)) {
+                    forest_.attach(s, hs, as_left);
+                    ++gp_exact_links_;
+                    linked = true;
+                }
+            }
+            if (!linked) {
+            ++gp_fallback_links_;
             cands.clear();
             for (int h = 0; h < s; ++h) {
                 if (slots[h].tree != t || !can_host(r, slots[h])) continue;
@@ -700,22 +803,31 @@ private:
                     xmax = std::max(xmax, scratch[b].x2());
                     ymax = std::max(ymax, scratch[b].y2());
                 }
-                const Rect mine = item_rect(it, scratch);
-                cost += std::abs(mine.x - me.x) + std::abs(mine.y - me.y);
-                for (int h = 0; h < s; ++h) {
-                    const int other = forest_.block_at(h);
-                    if (slots[h].tree != t || !is_placed[other]) continue;
-                    const Rect now = item_rect(other, scratch);
-                    cost += 0.5 * (std::abs(now.x - placed[other].x) + std::abs(now.y - placed[other].y));
+                if (by_hpwl) {
+                    trial_world = world;
+                    for (int b : packed) trial_world[b] = to_world(scratch[b], t == 0 ? Frame::kLB : Frame::kRT, W_, H_);
+                    cost = hpwl(p_, trial_world).total() / hpwl_scale +
+                           opt_.gp_ov_weight * (std::max(0.0, xmax - W_) / W_ + std::max(0.0, ymax - H_) / H_);
+                } else {
+                    const Rect mine = item_rect(it, scratch);
+                    cost += std::abs(mine.x - me.x) + std::abs(mine.y - me.y);
+                    for (int h = 0; h < s; ++h) {
+                        const int other = forest_.block_at(h);
+                        if (slots[h].tree != t || !is_placed[other]) continue;
+                        const Rect now = item_rect(other, scratch);
+                        cost += 0.5 * (std::abs(now.x - placed[other].x) + std::abs(now.y - placed[other].y));
+                    }
+                    cost += 4 * (std::max(0.0, xmax - W_) + std::max(0.0, ymax - H_)) * std::sqrt(double(s));
                 }
-                cost += 4 * (std::max(0.0, xmax - W_) + std::max(0.0, ymax - H_)) * std::sqrt(double(s));
                 if (c == 0 || cost < best_cost) {
                     best_cost = cost;
                     best_tree = std::move(trial);
                 }
             }
             forest_ = std::move(best_tree);
+            }
             pack_tree(forest_, t);
+            for (int b : packed) world[b] = to_world(scratch[b], t == 0 ? Frame::kLB : Frame::kRT, W_, H_);
             for (int h = 0; h <= s; ++h)  // slots 0..s are attached; refresh tree t's rects
                 if (h == s || slots[h].tree == t) placed[forest_.block_at(h)] = item_rect(forest_.block_at(h), scratch);
             is_placed[it] = 1;
@@ -1140,6 +1252,10 @@ private:
     Shape reshaped_old_;
     long req_rejects_ = 0;
     double gp_wl_ = 0, gp_overlap_ = 0;  // global placement seed diagnostics
+    Placement gp_pl_, seed_pl_;
+    long gp_exact_links_ = 0, gp_fallback_links_ = 0;
+    std::vector<int> seed_tree_;
+    double seed_W_ = 0, seed_H_ = 0;
     double gp_hpwl_ = 0, seed_hpwl_ = 0, seed_area_ = 0, seed_violation_ = 0;
 };
 

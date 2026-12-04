@@ -164,7 +164,12 @@ PYBIND11_MODULE(fpcore, m) {
         .def_readwrite("gp_init", &fp::SolveOptions::gp_init)
         .def_readwrite("gp_iters", &fp::SolveOptions::gp_iters)
         .def_readwrite("gp_lambda_max", &fp::SolveOptions::gp_lambda_max)
-        .def_readwrite("gp_t_start", &fp::SolveOptions::gp_t_start);
+        .def_readwrite("gp_t_start", &fp::SolveOptions::gp_t_start)
+        .def_readwrite("gp_convert", &fp::SolveOptions::gp_convert)
+        .def_readwrite("gp_cands", &fp::SolveOptions::gp_cands)
+        .def_readwrite("gp_ov_weight", &fp::SolveOptions::gp_ov_weight)
+        .def_readwrite("gp_corner_pull", &fp::SolveOptions::gp_corner_pull)
+        .def_readwrite("gp_whitespace", &fp::SolveOptions::gp_whitespace);
 
     m.def(
         "solve",
@@ -210,6 +215,18 @@ PYBIND11_MODULE(fpcore, m) {
             d["seed_hpwl"] = r.stats.seed_hpwl;
             d["seed_area"] = r.stats.seed_area;
             d["seed_violation"] = r.stats.seed_violation;
+            {
+                py::list sp, gpp;
+                for (const auto& q : r.stats.seed_placement) sp.append(py::make_tuple(q.x, q.y, q.w, q.h));
+                for (const auto& q : r.stats.gp_placement) gpp.append(py::make_tuple(q.x, q.y, q.w, q.h));
+                d["seed_positions"] = sp;
+                d["gp_positions"] = gpp;
+                d["seed_tree_of"] = r.stats.seed_tree_of;
+                d["seed_W"] = r.stats.seed_W;
+                d["seed_H"] = r.stats.seed_H;
+                d["gp_exact_links"] = r.stats.gp_exact_links;
+                d["gp_fallback_links"] = r.stats.gp_fallback_links;
+            }
             d["accepted"] = r.stats.accepted;
             d["seconds"] = r.stats.seconds;
             return d;
