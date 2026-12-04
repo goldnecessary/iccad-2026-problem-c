@@ -50,7 +50,9 @@ struct SAOptions {
     int gp_cands = 8;              // child links tried per inserted item (gp_convert 0 / 1)
     double gp_ov_weight = 2;       // overflow weight of HPWL-scored insertion (x HPWL / outline side)
     double gp_corner_pull = 0;     // tree-aware GP: pull toward the tree's corner (2nd half)
-    double gp_whitespace = -1;     // GP / converter outline whitespace (< 0: the current outline)
+    double gp_whitespace = -1;
+    double gp_edge_fill = 0;       // seed: flatten edge-coded soft blocks to fill <= this of their edge (0 = off)
+    int gp_diag = 0;               // diagnostics: 1 = converter packs without obstacles, 2 = ignores requirements     // GP / converter outline whitespace (< 0: the current outline)
 };
 
 struct PhaseLog {
@@ -73,6 +75,7 @@ struct SAStats {
     std::vector<int> seed_tree_of;
     double seed_W = 0, seed_H = 0;
     long gp_exact_links = 0, gp_fallback_links = 0;
+    std::vector<double> diag_ext;  // per (LBx, LBy, RTx, RTy): GP, compacted, compacted+obstacles, converted
     std::vector<PhaseLog> phases;
 };
 

@@ -465,6 +465,16 @@ Current standing (all 100 cases @1600 moves/block): score ~1.40, quality ~1.25, 
        everything packed there; column / row chains stack items that GP put side by side;
        obstacles (3–25 per case: preplaced, corner items, anchored islands) shift whole
        chains. A converter can only help if the packed seed fits the outline.
+       **Overflow diagnosis** (`gp_diag` switches, `diag_ext` in `solve_detailed`): packing
+       order costs little (both causes removed: 0.92 / 0.95 ≈ GP compacted without a tree);
+       the overflow is boundary chains x obstacles. Edge capacity: squared soft blocks that
+       must touch the left edge sum to 0.99 H on average (> 1 in 11/24 cases; B 0.77 W,
+       R 0.76 H, T 0.67 W). `gp_edge_fill` (default 0 = off) flattens edge-coded soft blocks
+       in the seed to fill at most that fraction of their edge: 0.7 → LB y 1.32 → 1.12, seed
+       area gap 1.28 → 0.98, top-24 8 seeds 1.474 → 1.451 (area gap 0.288 → 0.265; final HPWL
+       gap unchanged 0.518 → 0.527). The rest is obstacles at the chain ends (TL / BR corner
+       items, edge preplaced): flattened + no obstacles gives LB y 1.00, RT x 0.80.
+       Full flow review and open problems: `analysis/FLOW_REVIEW.md`.
    Measure the area gap vs. baseline on the largest validation cases before adding
    more machinery.
 

@@ -313,6 +313,12 @@ public:
         res.stats.seed_tree_of = seed_tree_;
         res.stats.seed_W = seed_W_;
         res.stats.gp_exact_links = gp_exact_links_;
+        for (int q = 0; q < 4; ++q) {
+            res.stats.diag_ext.push_back(gp_ext_[q]);
+            res.stats.diag_ext.push_back(cmp_ext_[0][q]);
+            res.stats.diag_ext.push_back(cmp_ext_[1][q]);
+            res.stats.diag_ext.push_back(conv_ext_[q]);
+        }
         res.stats.gp_fallback_links = gp_fallback_links_;
         res.stats.seed_H = seed_H_;
         if (opt_.verbose) log(res);
@@ -493,6 +499,7 @@ private:
             const Shape d = shapes_.dims(v);
             shapes_.set_width(v, std::sqrt(d.w * d.h));
         }
+        if (opt_.gp_edge_fill > 0) fit_edges();
         evaluate();      // positions of the fixed parts + last_obstacles_
         build_geoms();   // local island geometry (evaluate may have packed roots in place)
 
@@ -618,6 +625,30 @@ private:
             tree_of[pick] = t;
             ++count[t];
         }
+        for (int t = 0; t < n_trees_ && t < 2; ++t) {
+            std::vector<Rect> rs, ob;
+            for (int it : forest_items)
+                if (tree_of[it] == t) rs.push_back(frame_rect[t][it]);
+            double gx = 0, gy = 0;
+            for (const Rect& q : rs) {
+                gx = std::max(gx, q.x2());
+                gy = std::max(gy, q.y2());
+            }
+            gp_ext_[2 * t] = gx / W_;
+            gp_ext_[2 * t + 1] = gy / H_;
+            for (const Rect& o : last_obstacles_) ob.push_back(to_frame(o, t == 0 ? Frame::kLB : Frame::kRT, W_, H_));
+            for (int k = 0; k < 2; ++k) {
+                std::vector<Rect> c = rs;
+                constraint_compact(c, k ? ob : std::vector<Rect>{});
+                double xm = 0, ym = 0;
+                for (const Rect& q : c) {
+                    xm = std::max(xm, q.x2());
+                    ym = std::max(ym, q.y2());
+                }
+                cmp_ext_[k][2 * t] = xm / W_;
+                cmp_ext_[k][2 * t + 1] = ym / H_;
+            }
+        }
         if (opt_.gp_convert >= 2) {  // legalize + compact each tree toward its corner
             for (int t = 0; t < n_trees_; ++t) {
                 std::vector<int> its;
@@ -683,6 +714,45 @@ private:
         return true;
     }
 
+    // Squared soft blocks that must touch one edge can be longer, summed along it, than the
+    // edge itself (the left edge: 0.99x on average on the top-24). Flatten them (shorter
+    // along the edge, within the aspect limit) until each edge's blocks fill at most
+    // gp_edge_fill of it. Corner blocks (two sides) keep their shape.
+    void fit_edges() {
+        for (int bit : {kLeft, kRight, kBottom, kTop}) {
+            const bool vertical = bit == kLeft || bit == kRight;  // length along the edge = h
+            const double edge = vertical ? H_ : W_;
+            double fixed_len = 0, soft_len = 0;
+            std::vector<int> vars;
+            for (int b = 0; b < p_.n(); ++b) {
+                const Block& bl = p_.blocks[b];
+                if (!(bl.boundary & bit) || bl.preplaced) continue;
+                const Shape sh = shapes_.shape(b);
+                const double len = vertical ? sh.h : sh.w;
+                const int v = shapes_.var_of(b);
+                const bool soft = std::find(shapes_.mutable_vars().begin(), shapes_.mutable_vars().end(), v) !=
+                                  shapes_.mutable_vars().end();
+                const bool corner = __builtin_popcount(unsigned(bl.boundary)) > 1;
+                if (soft && !corner) {
+                    soft_len += len;
+                    vars.push_back(v);
+                } else {
+                    fixed_len += len;
+                }
+            }
+            const double budget = opt_.gp_edge_fill * edge - fixed_len;
+            if (soft_len <= 0 || soft_len <= budget) continue;
+            const double f = std::max(budget, 0.0) / soft_len;
+            std::sort(vars.begin(), vars.end());
+            vars.erase(std::unique(vars.begin(), vars.end()), vars.end());
+            for (int v : vars) {
+                const Shape d = shapes_.dims(v);
+                // vertical edge: h -> f*h, i.e. w -> w/f; horizontal edge: w -> f*w
+                shapes_.set_width(v, vertical ? d.w / std::max(f, 1e-3) : d.w * f);
+            }
+        }
+    }
+
     // Rebuild the forest so its packing follows target frame rects (from global placement).
     // Roots: the locked item of each tree, else the item closest to the frame origin. The
     // other items are inserted in order of x + y (frame); each tries the kGpCandidates
@@ -737,7 +807,7 @@ private:
         auto pack_tree = [&](const BStarTree& tr, int t) {
             PackOptions po;
             po.keep_floor = &keep_floor_;
-            po.obstacles = &obs[t];
+            po.obstacles = (opt_.gp_diag & 1) ? nullptr : &obs[t];
             packed.clear();
             pack_items(tr, tr.root(t), geoms_, po, scratch, &packed);
         };
@@ -756,7 +826,8 @@ private:
         std::vector<Cand> cands;
         for (int s = n_trees_; s < static_cast<int>(order.size()); ++s) {
             const int it = order[s], t = tree_of[it];
-            const Req& r = item_req_[it];
+            static const Req kFree{};
+            const Req& r = (opt_.gp_diag & 2) ? kFree : item_req_[it];
             const Rect& me = target[t][it];
             forest_.slot_info(slots);
             bool linked = false;
@@ -780,6 +851,9 @@ private:
                 for (int side = 0; side < 2; ++side) {
                     const bool as_left = side == 0;
                     if (!TreeMover::side_allowed(r, as_left)) continue;
+                    if ((opt_.gp_diag & 4) && ((!as_left && !r.col && slots[h].right_chain) ||
+                                               (as_left && !r.row && slots[h].left_chain)))
+                        continue;  // diagnostics: free items stay off the boundary chains
                     const double ax = as_left ? P.x2() : (slots[h].right_chain ? 0.0 : P.x);
                     const double ay = as_left ? P.y : P.y2();
                     cands.push_back({std::abs(me.x - ax) + std::abs(me.y - ay), h, as_left});
@@ -831,6 +905,16 @@ private:
             for (int h = 0; h <= s; ++h)  // slots 0..s are attached; refresh tree t's rects
                 if (h == s || slots[h].tree == t) placed[forest_.block_at(h)] = item_rect(forest_.block_at(h), scratch);
             is_placed[it] = 1;
+        }
+        for (int t = 0; t < n_trees_ && t < 2; ++t) {
+            pack_tree(forest_, t);
+            double xm = 0, ym = 0;
+            for (int b : packed) {
+                xm = std::max(xm, scratch[b].x2());
+                ym = std::max(ym, scratch[b].y2());
+            }
+            conv_ext_[2 * t] = xm / W_;
+            conv_ext_[2 * t + 1] = ym / H_;
         }
     }
 
@@ -1254,6 +1338,7 @@ private:
     double gp_wl_ = 0, gp_overlap_ = 0;  // global placement seed diagnostics
     Placement gp_pl_, seed_pl_;
     long gp_exact_links_ = 0, gp_fallback_links_ = 0;
+    double conv_ext_[4] = {0, 0, 0, 0}, gp_ext_[4] = {0, 0, 0, 0}, cmp_ext_[2][4] = {};
     std::vector<int> seed_tree_;
     double seed_W_ = 0, seed_H_ = 0;
     double gp_hpwl_ = 0, seed_hpwl_ = 0, seed_area_ = 0, seed_violation_ = 0;
