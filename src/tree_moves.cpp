@@ -1,4 +1,6 @@
 #include "tree_moves.hpp"
+#include <algorithm>
+#include <cmath>
 
 namespace fp {
 

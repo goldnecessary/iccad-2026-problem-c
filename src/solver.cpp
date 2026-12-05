@@ -1,17 +1,36 @@
 #include <cstdio>
 
+#include "compaction.hpp"
 #include "feasibility.hpp"
+#include "metrics.hpp"
 #include "shapes.hpp"
 #include "shelf_packer.hpp"
 #include "solver.hpp"
 
 namespace fp {
 
+namespace {
+
+// Compact the final placement; keep it only if it stays feasible and the estimated official
+// cost (same baseline estimate for both) does not get worse.
+void post_compact(const Problem& p, const SolveOptions& opt, SAResult& res) {
+    if (!opt.compact) return;
+    const Placement c = compact(p, res.placement);
+    if (!check_feasibility(p, c).ok()) return;
+    const Baseline b = estimate_baseline(p, hpwl(p, res.placement).total());
+    if (score(p, c, b).cost <= score(p, res.placement, b).cost) res.placement = c;
+}
+
+}  // namespace
+
 SAResult solve_detailed(const Problem& p, const SolveOptions& opt) {
     SAResult res = anneal(p, opt);
     if (res.stats.found_feasible) {
         const FeasibilityReport r = check_feasibility(p, res.placement);
-        if (r.ok()) return res;
+        if (r.ok()) {
+            post_compact(p, opt, res);
+            return res;
+        }
         // A "feasible" SA state that fails the checker is a bug: always report it.
         std::fprintf(stderr, "[fpcore] anneal produced an infeasible placement (overlaps=%d area=%d dim=%d)\n",
                      r.overlaps, r.area_violations, r.dim_violations);
@@ -23,7 +42,10 @@ SAResult solve_detailed(const Problem& p, const SolveOptions& opt) {
         retry.mode = PackMode::kLBOnly;
         retry.init_whitespace = std::max(0.5, opt.init_whitespace);
         SAResult r2 = anneal(p, retry);
-        if (r2.stats.found_feasible && check_feasibility(p, r2.placement).ok()) return r2;
+        if (r2.stats.found_feasible && check_feasibility(p, r2.placement).ok()) {
+            post_compact(p, opt, r2);
+            return r2;
+        }
     }
     const auto shapes = initial_shapes(p);
     res.placement = shelf_pack(p, shapes);

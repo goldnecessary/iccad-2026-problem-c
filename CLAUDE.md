@@ -212,6 +212,10 @@ Current standing (all 100 cases @1600 moves/block): score ~1.40, quality ~1.25, 
    (brute-force pinned vs expanded not implemented yet), BL root vs left-edge preplaced,
    corner blocks sliding around preplaced blocks, corner-conflict clusters.
 6. **Runtime.** ~12 s for k = 120 at 1600 moves/block (RF counts in the real contest).
+   Official winners: 0.7495 on the hidden set in 28 s total → quality × violation ≤ 1.071
+   (RF floor 0.7). Ours at ~30 s (400 moves/block): 1.575 at RF = 1. 1600 moves/block is
+   likely worse officially than 400 (runtime penalty). Always report total runtime with
+   scores. See `analysis/CONTEST_COMPARISON.md`.
 (Conflicting constraints are nearly absent; the few that exist are in "Special cases".)
 
 ## Implementation notes
@@ -402,6 +406,132 @@ Current standing (all 100 cases @1600 moves/block): score ~1.40, quality ~1.25, 
           by an anchored island).
        Remaining boundary violations (~44/run): ~13 preplaced (released pins, conflicting
        edges), ~22 decided cluster side drops, the rest corner / island conflicts.
+   M6. **Global placement seed** (branch `gp-init`; `gp_init`, default on there, `--no-gp`
+       = M5d exactly). Why: `analysis/quality_gap.py` showed the largest single loss is
+       arrangement: on the top-24 the heaviest 10% of nets are 2.6x their GT length (at
+       equal bbox area), the rest only 1.18x. After the SA temperature random walk:
+       soft blocks near-square, then `src/global_place.*` places the forest items (blocks /
+       island bboxes) at the current outline: WA wirelength (2-pin nets: WA(d) = d·tanh(d/2γ)),
+       pairwise overlap (items + fixed obstacles), outline and boundary-pull penalties,
+       Adam, 400 iterations (~ms). Then `build_by_insertion` (sa.cpp) rebuilds the forest:
+       roots = locked / closest to the frame origin, items inserted in frame x + y order,
+       each trying the 8 nearest requirement-allowed child links, packing the tree for
+       each, keeping the least (own + others' displacement + overflow). SA then starts at
+       `gp_t_start` = 0.003·t0 (the feasible-phase reheat).
+       - Converter matters most (top-24, seed 0): GP positions HPWL gap 0.31 (≈1.5%
+         overlap); anchor-only insertion → packed seed 0.98 / area gap 2.07; row-based
+         (every row head lands in the x = 0 column, so columns overflow) 1.33 / 2.97;
+         packing-evaluated insertion 0.61 / 1.25 (still ~17% overflow, LB/RT collide at the
+         BR / TL corners).
+       - Start temperature (top-24 @400, 4 seeds, mean): no GP 1.543; t_start 1.0 1.565,
+         0.2 1.503, 0.05 1.499, 0.02 1.467, 0.003 **1.452**, 0.001 1.454, 0.0003 1.491. A
+         normal start scrambles the seed. gp_iters 1000 and reheat_on_fail 0.01: no gain.
+       - All 100 cases (seeds 0 / 1): @400 1.620 / 1.531 → **1.461 / 1.469**
+         (runtime 30.1 → 36.5 s total, +20% from the converter's trial packings);
+         @1600 1.418 / 1.383 → **1.334 / 1.353**. GP @400 ≈ no-GP @800 (1.467, 62 s).
+         Top-24 @400: HPWL gap 0.578 → 0.530, area gap 0.341 → 0.320, heaviest-net
+         ratio 2.59 → 2.35, whitespace 38.8% → 36.7%.
+       The converter loses half of GP's HPWL advantage (0.31 → 0.61) and leaves overflow.
+       **Converter experiments (all off by default, defaults reproduce the run above
+       exactly).** Options: `gp_convert` 0 = displacement-scored insertion (default),
+       1 = HPWL-scored insertion (placed items packed, the rest at GP positions, +
+       `gp_ov_weight` · relative overflow), 2 = legalize + compact each tree toward its corner
+       (`constraint_compact`: every pair separated along one axis, longest paths, obstacle
+       lower bounds) + exact B*-tree extraction (lowest item of each x = left child of an item
+       ending there, the rest right children of the next lower item; ~95% of links exact,
+       illegal ones fall back to insertion), 3 = 2 with HPWL scoring, 4 = compact + insertion
+       without extraction; `gp_corner_pull` = tree-aware GP (after half the iterations assign
+       trees, then linear gravity toward the tree's corner); `gp_whitespace` = run GP and the
+       first phase at a tighter outline. Top-24 @400, mean of 4 seeds (0–3) / 8 seeds:
+       | variant | seed HPWL gap | seeds 0–3 | seeds 0–7 | final HPWL gap (0–3) |
+       |---|---|---|---|---|
+       | no GP | – | 1.543 | – | 0.566 |
+       | 0 displacement insertion (default) | 0.64 | 1.452 | 1.474 | 0.513 |
+       | 1 HPWL insertion, ov 0.5 / 2 / 8 | 0.58–0.60 | 1.503 / 1.499 / 1.494 | 1.484 (ov 8) | 0.53–0.55 |
+       | 2 compact + exact extraction | 0.91 | 1.488 | – | 0.541 |
+       | 3 = 2 + HPWL scoring | 0.89 | 1.528 | – | 0.565 |
+       | 4 compact + insertion | 0.78 | 1.464 | 1.460 | 0.531 |
+       | corner pull 3 / 30 | 0.64 / 0.81 | 1.445 / 1.463 | 1.456 (3) | 0.511 / 0.543 |
+       | GP whitespace 0.06 / 0.10 | 0.65 | 1.526 / 1.478 | – | 0.571 / 0.543 |
+       Seed-to-seed spread is ±0.04 per run, so ±0.015 on an 8-seed mean: **none of the three
+       ideas beats the default**; the final HPWL gap stays 0.51–0.57 whatever the seed's gap.
+       Why: the converted seed overflows badly (bbox ≈ 2.2–2.7x baseline; each tree reaches
+       110% / 130% of the outline in x / y from its corner, while the GP positions of the same
+       items reach only 89%), and the near-frozen first SA phase spends itself removing that
+       overflow, which washes out the converter's HPWL differences (best seed HPWL, option 1,
+       ends worst-but-one). The inflation is B*-tree packing itself, not GP's shape (corner
+       pull leaves it unchanged): preorder packing puts a right child (above) after its
+       parent's whole left subtree, so a block overhanging to the right lands on top of
+       everything packed there; column / row chains stack items that GP put side by side;
+       obstacles (3–25 per case: preplaced, corner items, anchored islands) shift whole
+       chains. A converter can only help if the packed seed fits the outline.
+       **Overflow diagnosis** (`gp_diag` switches, `diag_ext` in `solve_detailed`): packing
+       order costs little (both causes removed: 0.92 / 0.95 ≈ GP compacted without a tree);
+       the overflow is boundary chains x obstacles. Edge capacity: squared soft blocks that
+       must touch the left edge sum to 0.99 H on average (> 1 in 11/24 cases; B 0.77 W,
+       R 0.76 H, T 0.67 W). `gp_edge_fill` (default 0 = off) flattens edge-coded soft blocks
+       in the seed to fill at most that fraction of their edge: 0.7 → LB y 1.32 → 1.12, seed
+       area gap 1.28 → 0.98, top-24 8 seeds 1.474 → 1.451 (area gap 0.288 → 0.265; final HPWL
+       gap unchanged 0.518 → 0.527). The rest is obstacles at the chain ends (TL / BR corner
+       items, edge preplaced): flattened + no obstacles gives LB y 1.00, RT x 0.80.
+       **Where GP's advantage is lost** (per-phase trace, top-24, 4 seeds): phase 0 is
+       feasible in only 1% of runs (with or without GP: the 15% outline is too tight); each
+       failed phase grows the outline x1.05 and reheats to 0.05·t0, and the first feasible
+       layouts (phases 1–3) have HPWL gap 0.71–0.81, worse than the start seed (0.64). The
+       outline settles near area gap 0.30 by phase 6; final HPWL gap 0.50 (GP) vs 0.57.
+       `gp_fit_outline` (grow the outline until the start seed fits, then only shrink;
+       `outline_shrink` sets the step) fails: the seed only fits at ~11x the baseline area
+       (median area gap 10.7; 2.2 with gp_edge_fill 0.7) because the LB and RT trees each
+       overrun the far side and overlap; 14 phases then shrink only to area gap 4–7.
+       The start seed itself must become compact.
+       **Failed-phase handling + obstacle-aware edge budget (new defaults).** Three changes:
+       (a) `reheat_on_fail` 0.05 → **0.003**: a failed phase no longer reheats, so the GP
+       arrangement survives the early failed phases; (c) `grow_mode` **2**: a failed phase still
+       grows the area x1.05, but only on the side(s) that overflow (split by the log of each
+       side's needed factor, measured from the phase's least-violating state; overlap spread over
+       both), so the aspect ratio follows the layout (`aspect_` member); (1) `gp_edge_fill`
+       **0.8** + `gp_edge_obs` **true**: the edge budget is 0.8 · edge minus fixed-shape /
+       corner-coded edge blocks minus the union span of obstacles (preplaced, corner items,
+       anchored islands) within ~one block size of the edge. Top-24 @400, 8 seeds:
+       | variant | score | HPWL gap | area gap | seed area gap |
+       |---|---|---|---|---|
+       | old default | 1.474 | 0.518 | 0.288 | 1.28 |
+       | a | 1.446 | 0.460 | 0.303 | 1.30 |
+       | c | 1.465 | 0.522 | 0.264 | 1.28 |
+       | edge 0.8 + obstacles | 1.456 | 0.525 | 0.243 | 0.94 |
+       | a + c | 1.425 | 0.454 | 0.278 | 1.30 |
+       | a + edge 0.8 + obstacles | 1.433 | 0.459 | 0.259 | 0.94 |
+       | **a + c + edge 0.8 + obstacles (default)** | **1.415** | 0.457 | 0.254 | 0.94 |
+       | a + c + edge 0.75 / 0.9 + obstacles | 1.418 / 1.426 | 0.457 / 0.455 | 0.258 / 0.256 | 0.91 / 1.05 |
+       All 100 cases (seeds 0 / 1): 1.461 / 1.469 → **1.393 / 1.411** (HPWL gap 0.390 → 0.351,
+       area gap 0.230 → 0.218), same runtime. The HPWL gain is almost all from (a); (c) and the
+       edge budget mostly cut area. Rejected: (b) `grow_mode` 1 / 3 = grow the area to the
+       measured need (1.662 / 1.635): the least-violating state of a failed phase is the one the
+       penalty squeezed hardest, so the need is underestimated (~x1.01 per phase) and the
+       outline never catches up (case 99, fully pinned, never feasible → 9.79); with a x1.05
+       floor (`grow_min`) it only ties the old default (1.465). `reheat_on_fail` 0.01: 1.478.
+       M6 design history + step-by-step flow after GP (Chinese): `analysis/M6_GP.md`; M5d vs M6
+       averages: top-24 8 seeds 1.575 -> 1.415, all 100 (2 seeds) 1.575 -> 1.402.
+       Full flow review and open problems: `analysis/FLOW_REVIEW.md`.
+   M7. **Area phase.** a. ~~Post-process compaction~~ — done (`src/compaction.*`, option `compact`,
+       default on; details in Chinese: `analysis/COMPACTION.md`). After SA, 1D constraint-graph
+       compaction toward the lower-left, x then y, up to 4 rounds: pairs overlapping in the other
+       axis keep their order, preplaced blocks are fixed (blocks behind them stop), each cluster
+       keeps a spanning tree of its edge contacts (along-axis pairs stay abutting, stacked pairs
+       keep >= half their shared length), R / T blocks that touched the high edge are pulled back
+       to the new edge (all at once, else one at a time). Kept only if feasible and the estimated
+       official cost does not get worse. Top-24 @400, 8 seeds: 1.415 -> **1.387** (HPWL gap
+       0.457 -> 0.433, area gap 0.254 -> 0.229); all 100 (seeds 0 / 1): 1.393 / 1.411 ->
+       **1.368 / 1.374**; every seed improves; ms per case; violations not increased.
+       It saves only 1.7% bbox area (scanline upper bound 5.8%; 3.0% if preplaced could move;
+       3.2% with no cluster / preplaced / boundary constraints): order-preserving compaction
+       cannot break long chains. Its main effect is moving whitespace to a corner and the RT
+       blocks toward the LB tree (shorter nets). Next: compaction inside the SA evaluation, so
+       the SA sees compacted area and avoids long chains.
+       **Standing (2026-12-05, all 100, RF = 1, 2 seeds, serial runtime):** M5 1.575 (27.3 s),
+       M6 1.402 (29.1 s), M7a 1.371 (29.1 s); top-3 contestants <= 1.071 / 1.076 / 1.082 (official
+       score / 0.7) at 25–31 s. Table + caveats: `analysis/CONTEST_COMPARISON.md` (top section);
+       rerun with `analysis/method_comparison.py`.
    Measure the area gap vs. baseline on the largest validation cases before adding
    more machinery.
 

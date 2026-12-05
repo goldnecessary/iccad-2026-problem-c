@@ -7,6 +7,7 @@
 
 #include "bstar.hpp"
 #include "feasibility.hpp"
+#include "global_place.hpp"
 #include "grid.hpp"
 #include "metrics.hpp"
 #include "packing.hpp"
@@ -36,6 +37,7 @@ double overflow_area(const Rect& r, double W, double H) {
 
 struct Eval {
     double hpwl = 0, area = 0, violation = 0;  // violation = overflow + overlap area
+    double overlap = 0;                         // the overlap part of violation
     int bviol = 0;  // boundary-code violations left over (structural conflicts)
     bool feasible() const { return violation <= 0; }
 };
@@ -159,6 +161,7 @@ public:
     SAResult run() {
         const auto start = Clock::now();
         SAResult res;
+        aspect_ = opt_.aspect;
         double A = (1 + opt_.init_whitespace) * block_area_;
         set_outline(A);
         if (forest_.size() == 0) {  // everything preplaced (or corner-pinned)
@@ -191,6 +194,10 @@ public:
         }
         const double t0 = up_cnt ? -(up_sum / up_cnt) / std::log(0.8) : 1e-3;
         res.stats.t0 = t0;
+        // Global placement seeds the forest; SA then starts cooler so it refines the seed
+        // instead of scrambling it.
+        if (opt_.gp_init && opt_.gp_whitespace >= 0) set_outline((1 + opt_.gp_whitespace) * block_area_);
+        const bool gp = opt_.gp_init && gp_seed();
 
         const long budget = std::max<long>(1, static_cast<long>(opt_.moves_per_block * n));
         const int phases = std::max(1, opt_.phases);
@@ -200,6 +207,16 @@ public:
         bool last_failed = false;
         bool pins_broken = false;
         int pinned_failures = 0;
+        if (gp && opt_.gp_fit_outline) {
+            // Fit first: grow the outline (no SA) until the start seed packs without overflow
+            // or LB/RT overlap, so the first phase is feasible and the loop only shrinks.
+            for (int k = 0; k < 60 && !evaluate().feasible(); ++k) {
+                if (w_pin_ > 0 && h_pin_ > 0) pins_broken = true;
+                A = W_ * H_ * 1.05;
+                set_outline(A, pins_broken);
+            }
+            res.stats.fit_area = W_ * H_;
+        }
 
         for (int ph = 0; ph < phases; ++ph) {
             // Temperature: one continuous schedule, or per-phase t_hi -> t_final with a
@@ -209,7 +226,8 @@ public:
                 t_hi = t0 * std::pow(opt_.t_final, double(ph) / phases);
                 t_lo = t0 * std::pow(opt_.t_final, double(ph + 1) / phases);
             } else {
-                t_hi = ph == 0 ? t0 : (last_failed ? opt_.reheat_on_fail : opt_.reheat) * t0;
+                t_hi = ph == 0 ? (gp ? opt_.gp_t_start : 1.0) * t0
+                               : (last_failed ? opt_.reheat_on_fail : opt_.reheat) * t0;
                 t_lo = opt_.t_final * t0;
             }
             const long stages = std::max<long>(1, phase_moves / stage_len);
@@ -224,6 +242,7 @@ public:
             Candidate phase_best;
             bool phase_feasible = false;
             double min_violation = cur.violation;
+            measure_need(cur);
             if (cur.feasible()) offer(cur, phase_best, phase_feasible);
 
             for (long st = 0; st < stages; ++st) {
@@ -237,7 +256,10 @@ public:
                         cur = e;
                         cur_cost = c;
                         ++res.stats.accepted;
-                        min_violation = std::min(min_violation, e.violation);
+                        if (e.violation < min_violation) {
+                            min_violation = e.violation;
+                            measure_need(e);
+                        }
                         if (cur.feasible()) offer(cur, phase_best, phase_feasible);
                     } else {
                         restore();
@@ -265,9 +287,10 @@ public:
                 if (w_pin_ > 0 && h_pin_ > 0 && !pins_broken && ++pinned_failures >= opt_.pin_patience)
                     pins_broken = true;
             }
+            if (!phase_feasible && opt_.grow_mode > 0) adapt_aspect(pins_broken);
             if (lo > 0 && hi > 0) A = std::sqrt(lo * hi);
-            else if (hi > 0) A = hi * 0.96;
-            else A = A_now * 1.05;
+            else if (hi > 0) A = hi * opt_.outline_shrink;
+            else A = grow_area(A_now, pins_broken);
             set_outline(A, pins_broken);
 
             if (opt_.time_limit > 0 &&
@@ -298,6 +321,23 @@ public:
         }
         res.stats.seconds = std::chrono::duration<double>(Clock::now() - start).count();
         res.stats.req_rejects = req_rejects_;
+        res.stats.gp_hpwl = gp_hpwl_;
+        res.stats.seed_hpwl = seed_hpwl_;
+        res.stats.seed_area = seed_area_;
+        res.stats.seed_violation = seed_violation_;
+        res.stats.seed_placement = seed_pl_;
+        res.stats.gp_placement = gp_pl_;
+        res.stats.seed_tree_of = seed_tree_;
+        res.stats.seed_W = seed_W_;
+        res.stats.gp_exact_links = gp_exact_links_;
+        for (int q = 0; q < 4; ++q) {
+            res.stats.diag_ext.push_back(gp_ext_[q]);
+            res.stats.diag_ext.push_back(cmp_ext_[0][q]);
+            res.stats.diag_ext.push_back(cmp_ext_[1][q]);
+            res.stats.diag_ext.push_back(conv_ext_[q]);
+        }
+        res.stats.gp_fallback_links = gp_fallback_links_;
+        res.stats.seed_H = seed_H_;
         if (opt_.verbose) log(res);
         return res;
     }
@@ -466,6 +506,464 @@ private:
         }
     }
 
+    // ---- Global placement seed -----------------------------------------------------------------
+    // Place the forest items analytically at the current outline (fixed: preplaced blocks,
+    // corner items, anchored islands), then rebuild the forest so packing follows that
+    // arrangement. Soft blocks start near-square. Returns false (forest unchanged) if the
+    // positions cannot give every tree a root.
+    bool gp_seed() {
+        for (int v : shapes_.mutable_vars()) {
+            const Shape d = shapes_.dims(v);
+            shapes_.set_width(v, std::sqrt(d.w * d.h));
+        }
+        if (opt_.gp_edge_fill > 0) {
+            if (opt_.gp_edge_obs) evaluate();  // obstacle positions for the edge budget
+            fit_edges();
+        }
+        evaluate();      // positions of the fixed parts + last_obstacles_
+        build_geoms();   // local island geometry (evaluate may have packed roots in place)
+
+        std::vector<int> forest_items;
+        for (int it = 0; it < static_cast<int>(items_.size()); ++it)
+            if (items_[it].in_forest()) forest_items.push_back(it);
+        const int m = static_cast<int>(forest_items.size());
+        std::vector<int> owner(p_.n(), -1);
+        std::vector<Point> off(p_.n(), Point{0, 0});
+        std::vector<GPItem> gi(m);
+        for (int k = 0; k < m; ++k) {
+            const int it = forest_items[k];
+            const ItemGeom& g = geoms_[it];
+            gi[k].w = g.w;
+            gi[k].h = g.h;
+            const Req& r = items_[it].req;
+            if (r.tree >= 0 && constrained_) {
+                if (r.col) gi[k].pull |= r.tree == 0 ? kLeft : kRight;
+                if (r.row) gi[k].pull |= r.tree == 0 ? kBottom : kTop;
+            }
+            for (size_t j = 0; j < g.rects.size(); ++j) {
+                const int b = g.blocks[j];
+                owner[b] = k;
+                off[b] = {g.rects[j].x + g.rects[j].w / 2 - g.w / 2, g.rects[j].y + g.rects[j].h / 2 - g.h / 2};
+            }
+        }
+        auto center = [&](int b) {
+            const Rect& r = placement_[b];
+            return Point{r.x + r.w / 2, r.y + r.h / 2};
+        };
+        std::vector<GPNet> nets;
+        for (const B2BNet& e : p_.b2b) {
+            int a = e.a, b = e.b;
+            if (owner[a] < 0) std::swap(a, b);
+            if (owner[a] < 0 || owner[a] == owner[b]) continue;  // both fixed / same item
+            GPNet n;
+            n.a = owner[a];
+            n.ax = off[a].x;
+            n.ay = off[a].y;
+            n.w = e.w;
+            if (owner[b] >= 0) {
+                n.b = owner[b];
+                n.bx = off[b].x;
+                n.by = off[b].y;
+            } else {
+                const Point c = center(b);
+                n.bx = c.x;
+                n.by = c.y;
+            }
+            nets.push_back(n);
+        }
+        for (const P2BNet& e : p_.p2b) {
+            if (owner[e.block] < 0) continue;
+            GPNet n;
+            n.a = owner[e.block];
+            n.ax = off[e.block].x;
+            n.ay = off[e.block].y;
+            n.bx = p_.pins[e.pin].x;
+            n.by = p_.pins[e.pin].y;
+            n.w = e.w;
+            nets.push_back(n);
+        }
+        GPOptions go;
+        go.iters = opt_.gp_iters;
+        go.lambda_max = opt_.gp_lambda_max;
+        go.seed = opt_.seed;
+        std::vector<int> corner_of(m, -1);
+        GPResult g;
+        if (opt_.gp_corner_pull > 0 && n_trees_ > 1) {
+            // Tree-aware: spread first, assign each item a tree, then pull it to that corner.
+            go.f_end = 0.5;
+            g = global_place(gi, nets, last_obstacles_, W_, H_, go);
+            for (int k = 0; k < m; ++k) {
+                const int rt = items_[forest_items[k]].req.tree;
+                corner_of[k] = gi[k].corner =
+                    rt >= 0 ? rt : (g.center[k].x / W_ + g.center[k].y / H_ < 1 ? 0 : 1);
+            }
+            const std::vector<Point> c0 = g.center;
+            go.f_begin = 0.5;
+            go.f_end = 1;
+            go.init = &c0;
+            go.corner_pull = opt_.gp_corner_pull;
+            g = global_place(gi, nets, last_obstacles_, W_, H_, go);
+        } else {
+            g = global_place(gi, nets, last_obstacles_, W_, H_, go);
+        }
+        gp_wl_ = g.wl;
+        gp_overlap_ = g.overlap;
+        {
+            Placement tmp = placement_;
+            for (int k = 0; k < m; ++k)
+                for (int b : geoms_[forest_items[k]].blocks) {
+                    const Shape sh = shapes_.shape(b);
+                    tmp[b] = Rect{g.center[k].x + off[b].x - sh.w / 2, g.center[k].y + off[b].y - sh.h / 2, sh.w, sh.h};
+                }
+            gp_hpwl_ = hpwl(p_, tmp).total();
+            gp_pl_ = std::move(tmp);
+        }
+
+        // Tree per item: required, else the corner it is closer to.
+        std::vector<int> tree_of(items_.size(), 0);
+        std::vector<std::vector<Rect>> frame_rect(n_trees_, std::vector<Rect>(items_.size()));
+        std::vector<int> count(n_trees_, 0);
+        for (int k = 0; k < m; ++k) {
+            const int it = forest_items[k];
+            const Rect wr{g.center[k].x - gi[k].w / 2, g.center[k].y - gi[k].h / 2, gi[k].w, gi[k].h};
+            for (int t = 0; t < n_trees_; ++t) frame_rect[t][it] = to_frame(wr, t == 0 ? Frame::kLB : Frame::kRT, W_, H_);
+            const int req_t = items_[it].req.tree;
+            tree_of[it] = req_t >= 0 ? req_t : corner_of[k] >= 0 ? corner_of[k]
+                        : (n_trees_ == 1 || g.center[k].x / W_ + g.center[k].y / H_ < 1) ? 0 : 1;
+            ++count[tree_of[it]];
+        }
+        for (int t = 0; t < n_trees_; ++t) {
+            if (count[t] > 0) continue;
+            int pick = -1;  // the free item closest to tree t's corner
+            for (int it : forest_items)
+                if (items_[it].req.tree < 0 && count[tree_of[it]] > 1 &&
+                    (pick < 0 || frame_rect[t][it].x + frame_rect[t][it].y <
+                                     frame_rect[t][pick].x + frame_rect[t][pick].y))
+                    pick = it;
+            if (pick < 0) return false;
+            --count[tree_of[pick]];
+            tree_of[pick] = t;
+            ++count[t];
+        }
+        for (int t = 0; t < n_trees_ && t < 2; ++t) {
+            std::vector<Rect> rs, ob;
+            for (int it : forest_items)
+                if (tree_of[it] == t) rs.push_back(frame_rect[t][it]);
+            double gx = 0, gy = 0;
+            for (const Rect& q : rs) {
+                gx = std::max(gx, q.x2());
+                gy = std::max(gy, q.y2());
+            }
+            gp_ext_[2 * t] = gx / W_;
+            gp_ext_[2 * t + 1] = gy / H_;
+            for (const Rect& o : last_obstacles_) ob.push_back(to_frame(o, t == 0 ? Frame::kLB : Frame::kRT, W_, H_));
+            for (int k = 0; k < 2; ++k) {
+                std::vector<Rect> c = rs;
+                constraint_compact(c, k ? ob : std::vector<Rect>{});
+                double xm = 0, ym = 0;
+                for (const Rect& q : c) {
+                    xm = std::max(xm, q.x2());
+                    ym = std::max(ym, q.y2());
+                }
+                cmp_ext_[k][2 * t] = xm / W_;
+                cmp_ext_[k][2 * t + 1] = ym / H_;
+            }
+        }
+        if (opt_.gp_convert >= 2) {  // legalize + compact each tree toward its corner
+            for (int t = 0; t < n_trees_; ++t) {
+                std::vector<int> its;
+                std::vector<Rect> rs;
+                for (int it : forest_items)
+                    if (tree_of[it] == t) {
+                        its.push_back(it);
+                        rs.push_back(frame_rect[t][it]);
+                    }
+                std::vector<Rect> ob;
+                for (const Rect& o : last_obstacles_) ob.push_back(to_frame(o, t == 0 ? Frame::kLB : Frame::kRT, W_, H_));
+                constraint_compact(rs, ob);
+                for (size_t q = 0; q < its.size(); ++q) frame_rect[t][its[q]] = rs[q];
+            }
+        }
+        // Exact extraction (gp_convert 2 / 3): in a compacted layout every item's x is 0 or
+        // the right edge of another item, so the lowest item of each x is a left child of an
+        // item ending at that x, and the others are right children of the next lower item
+        // with the same x. Items whose link breaks a requirement fall back to insertion.
+        std::vector<std::pair<int, bool>> links;
+        if (opt_.gp_convert == 2 || opt_.gp_convert == 3) {
+            links.assign(items_.size(), {-1, false});
+            for (int t = 0; t < n_trees_; ++t) {
+                const auto& R = frame_rect[t];
+                std::vector<int> its;
+                for (int it : forest_items)
+                    if (tree_of[it] == t) its.push_back(it);
+                for (int j : its) {
+                    int below = -1, host = -1;
+                    for (int i : its) {
+                        if (i == j) continue;
+                        if (R[i].x == R[j].x && R[i].y < R[j].y && (below < 0 || R[i].y > R[below].y)) below = i;
+                        if (R[i].x + R[i].w == R[j].x) {
+                            const bool ok = R[i].y <= R[j].y;
+                            const bool hok = host >= 0 && R[host].y <= R[j].y;
+                            if (host < 0 || (ok && !hok) ||
+                                (ok == hok && std::abs(R[i].y - R[j].y) < std::abs(R[host].y - R[j].y)))
+                                host = i;
+                        }
+                    }
+                    if (below >= 0) links[j] = {below, false};
+                    else if (host >= 0) links[j] = {host, true};
+                }
+            }
+        }
+        const BStarTree backup = forest_;
+        build_by_insertion(forest_items, tree_of, frame_rect, gp_pl_, links.empty() ? nullptr : &links);
+        if (!mover_.all_fit(forest_, item_req_)) {
+            forest_ = backup;
+            return false;
+        }
+        const Eval e = evaluate();
+        seed_hpwl_ = e.hpwl;
+        seed_area_ = e.area;
+        seed_violation_ = e.violation;
+        seed_pl_ = placement_;
+        seed_tree_.assign(p_.n(), -1);
+        for (int b : lb_blocks_) seed_tree_[b] = 0;
+        for (int b : rt_blocks_) seed_tree_[b] = 1;
+        for (int b : corner_blocks_) seed_tree_[b] = 2;
+        seed_W_ = W_;
+        seed_H_ = H_;
+        return true;
+    }
+
+    // Squared soft blocks that must touch one edge can be longer, summed along it, than the
+    // edge itself (the left edge: 0.99x on average on the top-24). Flatten them (shorter
+    // along the edge, within the aspect limit) until each edge's blocks fill at most
+    // gp_edge_fill of it. Corner blocks (two sides) keep their shape.
+    void fit_edges() {
+        for (int bit : {kLeft, kRight, kBottom, kTop}) {
+            const bool vertical = bit == kLeft || bit == kRight;  // length along the edge = h
+            const double edge = vertical ? H_ : W_;
+            double fixed_len = 0, soft_len = 0;
+            std::vector<int> vars;
+            std::vector<char> is_obs(p_.n(), 0);
+            if (opt_.gp_edge_obs) {
+                // Obstacles near this edge (preplaced, corner items, anchored islands) block
+                // the boundary chain: subtract the union of their spans along the edge.
+                for (const auto* v : {&obstacles_, &corner_blocks_, &anchored_blocks_})
+                    for (int b : *v) is_obs[b] = 1;
+                const double d = std::sqrt(block_area_ / std::max(1, p_.n()));
+                std::vector<std::pair<double, double>> span;
+                for (int b = 0; b < p_.n(); ++b) {
+                    if (!is_obs[b]) continue;
+                    const Rect& r = placement_[b];
+                    const bool near = bit == kLeft ? r.x < d : bit == kRight ? r.x2() > W_ - d
+                                    : bit == kBottom ? r.y < d : r.y2() > H_ - d;
+                    if (!near) continue;
+                    const double a0 = std::max(0.0, vertical ? r.y : r.x);
+                    const double a1 = std::min(edge, vertical ? r.y2() : r.x2());
+                    if (a1 > a0) span.push_back({a0, a1});
+                }
+                std::sort(span.begin(), span.end());
+                double end = -1;
+                for (const auto& [a0, a1] : span) {
+                    if (a1 <= end) continue;
+                    fixed_len += a1 - std::max(a0, end);
+                    end = a1;
+                }
+            }
+            for (int b = 0; b < p_.n(); ++b) {
+                const Block& bl = p_.blocks[b];
+                if (!(bl.boundary & bit) || bl.preplaced || is_obs[b]) continue;
+                const Shape sh = shapes_.shape(b);
+                const double len = vertical ? sh.h : sh.w;
+                const int v = shapes_.var_of(b);
+                const bool soft = std::find(shapes_.mutable_vars().begin(), shapes_.mutable_vars().end(), v) !=
+                                  shapes_.mutable_vars().end();
+                const bool corner = __builtin_popcount(unsigned(bl.boundary)) > 1;
+                if (soft && !corner) {
+                    soft_len += len;
+                    vars.push_back(v);
+                } else {
+                    fixed_len += len;
+                }
+            }
+            const double budget = opt_.gp_edge_fill * edge - fixed_len;
+            if (soft_len <= 0 || soft_len <= budget) continue;
+            const double f = std::max(budget, 0.0) / soft_len;
+            std::sort(vars.begin(), vars.end());
+            vars.erase(std::unique(vars.begin(), vars.end()), vars.end());
+            for (int v : vars) {
+                const Shape d = shapes_.dims(v);
+                // vertical edge: h -> f*h, i.e. w -> w/f; horizontal edge: w -> f*w
+                shapes_.set_width(v, vertical ? d.w / std::max(f, 1e-3) : d.w * f);
+            }
+        }
+    }
+
+    // Rebuild the forest so its packing follows target frame rects (from global placement).
+    // Roots: the locked item of each tree, else the item closest to the frame origin. The
+    // other items are inserted in order of x + y (frame); each tries the kGpCandidates
+    // requirement-allowed child links whose anchor (left child: right of the host, right
+    // child: above it) is closest to its target, packs the tree for each, and keeps the one
+    // with the least: own displacement + displacement of the items already placed +
+    // overflow beyond the outline.
+    void build_by_insertion(const std::vector<int>& items, const std::vector<int>& tree_of,
+                            const std::vector<std::vector<Rect>>& target, const Placement& gp_world,
+                            const std::vector<std::pair<int, bool>>* links = nullptr) {
+        const int kGpCandidates = std::max(1, opt_.gp_cands);
+        const bool by_hpwl = opt_.gp_convert == 1 || opt_.gp_convert == 3;
+        // HPWL scoring: placed items at their packed positions, the rest at their GP positions.
+        Placement world = gp_world, trial_world;
+        const double hpwl_scale = std::max(gp_hpwl_, 1e-9);
+        std::vector<int> roots(n_trees_, -1);
+        for (int t = 0; t < n_trees_; ++t) {
+            for (int it : items)
+                if (tree_of[it] == t && items_[it].req.locked()) roots[t] = it;
+            if (roots[t] < 0)
+                for (int it : items)
+                    if (tree_of[it] == t &&
+                        (roots[t] < 0 || target[t][it].x + target[t][it].y <
+                                             target[t][roots[t]].x + target[t][roots[t]].y))
+                        roots[t] = it;
+        }
+        std::vector<int> order(roots), rest;
+        for (int it : items)
+            if (std::find(roots.begin(), roots.end(), it) == roots.end()) rest.push_back(it);
+        std::stable_sort(rest.begin(), rest.end(), [&](int a, int b) {
+            const Rect &ra = target[tree_of[a]][a], &rb = target[tree_of[b]][b];
+            if (links) return ra.x != rb.x ? ra.x < rb.x : ra.y < rb.y;  // hosts first
+            return ra.x + ra.y < rb.x + rb.y;
+        });
+        order.insert(order.end(), rest.begin(), rest.end());
+        forest_.init_roots(order, n_trees_);
+        std::vector<int> slot_of(items_.size(), -1);
+        for (size_t q = 0; q < order.size(); ++q) slot_of[order[q]] = static_cast<int>(q);
+
+        std::vector<std::vector<Rect>> obs(n_trees_);
+        for (const Rect& o : last_obstacles_)
+            for (int t = 0; t < n_trees_; ++t) obs[t].push_back(to_frame(o, t == 0 ? Frame::kLB : Frame::kRT, W_, H_));
+        Placement scratch(p_.n());
+        std::vector<int> packed;
+        std::vector<Rect> placed(items_.size());  // current packed frame rect per item
+        std::vector<char> is_placed(items_.size(), 0);
+        auto item_rect = [&](int it, const Placement& pl) {
+            const ItemGeom& g = geoms_[it];
+            const Rect& r0 = pl[g.blocks[0]];
+            return Rect{r0.x - g.rects[0].x, r0.y - g.rects[0].y, g.w, g.h};
+        };
+        auto pack_tree = [&](const BStarTree& tr, int t) {
+            PackOptions po;
+            po.keep_floor = &keep_floor_;
+            po.obstacles = (opt_.gp_diag & 1) ? nullptr : &obs[t];
+            packed.clear();
+            pack_items(tr, tr.root(t), geoms_, po, scratch, &packed);
+        };
+        for (int t = 0; t < n_trees_; ++t) {
+            pack_tree(forest_, t);
+            placed[roots[t]] = item_rect(roots[t], scratch);
+            is_placed[roots[t]] = 1;
+            for (int b : packed) world[b] = to_world(scratch[b], t == 0 ? Frame::kLB : Frame::kRT, W_, H_);
+        }
+        std::vector<BStarTree::SlotInfo> slots;
+        struct Cand {
+            double key;
+            int host;
+            bool left;
+        };
+        std::vector<Cand> cands;
+        for (int s = n_trees_; s < static_cast<int>(order.size()); ++s) {
+            const int it = order[s], t = tree_of[it];
+            static const Req kFree{};
+            const Req& r = (opt_.gp_diag & 2) ? kFree : item_req_[it];
+            const Rect& me = target[t][it];
+            forest_.slot_info(slots);
+            bool linked = false;
+            if (links && (*links)[it].first >= 0) {  // exact link, if it is legal
+                const int host_it = (*links)[it].first;
+                const bool as_left = (*links)[it].second;
+                const int hs = slot_of[host_it];
+                if (hs >= 0 && hs < s && slots[hs].tree == t && can_host(r, slots[hs]) &&
+                    TreeMover::side_allowed(r, as_left)) {
+                    forest_.attach(s, hs, as_left);
+                    ++gp_exact_links_;
+                    linked = true;
+                }
+            }
+            if (!linked) {
+            ++gp_fallback_links_;
+            cands.clear();
+            for (int h = 0; h < s; ++h) {
+                if (slots[h].tree != t || !can_host(r, slots[h])) continue;
+                const Rect& P = placed[forest_.block_at(h)];
+                for (int side = 0; side < 2; ++side) {
+                    const bool as_left = side == 0;
+                    if (!TreeMover::side_allowed(r, as_left)) continue;
+                    if ((opt_.gp_diag & 4) && ((!as_left && !r.col && slots[h].right_chain) ||
+                                               (as_left && !r.row && slots[h].left_chain)))
+                        continue;  // diagnostics: free items stay off the boundary chains
+                    const double ax = as_left ? P.x2() : (slots[h].right_chain ? 0.0 : P.x);
+                    const double ay = as_left ? P.y : P.y2();
+                    cands.push_back({std::abs(me.x - ax) + std::abs(me.y - ay), h, as_left});
+                }
+            }
+            if (cands.empty()) {  // unreachable requirement (should not happen)
+                for (int h = 0; h < s; ++h)
+                    if (slots[h].tree == t) cands.push_back({0, h, r.row || !r.col});
+            }
+            const int nc = std::min<int>(kGpCandidates, static_cast<int>(cands.size()));
+            std::partial_sort(cands.begin(), cands.begin() + nc, cands.end(),
+                              [](const Cand& a, const Cand& b) { return a.key < b.key; });
+            double best_cost = 0;
+            BStarTree best_tree;
+            for (int c = 0; c < nc; ++c) {
+                BStarTree trial = forest_;
+                trial.attach(s, cands[c].host, cands[c].left);
+                pack_tree(trial, t);
+                double cost = 0, xmax = 0, ymax = 0;
+                for (int b : packed) {
+                    xmax = std::max(xmax, scratch[b].x2());
+                    ymax = std::max(ymax, scratch[b].y2());
+                }
+                if (by_hpwl) {
+                    trial_world = world;
+                    for (int b : packed) trial_world[b] = to_world(scratch[b], t == 0 ? Frame::kLB : Frame::kRT, W_, H_);
+                    cost = hpwl(p_, trial_world).total() / hpwl_scale +
+                           opt_.gp_ov_weight * (std::max(0.0, xmax - W_) / W_ + std::max(0.0, ymax - H_) / H_);
+                } else {
+                    const Rect mine = item_rect(it, scratch);
+                    cost += std::abs(mine.x - me.x) + std::abs(mine.y - me.y);
+                    for (int h = 0; h < s; ++h) {
+                        const int other = forest_.block_at(h);
+                        if (slots[h].tree != t || !is_placed[other]) continue;
+                        const Rect now = item_rect(other, scratch);
+                        cost += 0.5 * (std::abs(now.x - placed[other].x) + std::abs(now.y - placed[other].y));
+                    }
+                    cost += 4 * (std::max(0.0, xmax - W_) + std::max(0.0, ymax - H_)) * std::sqrt(double(s));
+                }
+                if (c == 0 || cost < best_cost) {
+                    best_cost = cost;
+                    best_tree = std::move(trial);
+                }
+            }
+            forest_ = std::move(best_tree);
+            }
+            pack_tree(forest_, t);
+            for (int b : packed) world[b] = to_world(scratch[b], t == 0 ? Frame::kLB : Frame::kRT, W_, H_);
+            for (int h = 0; h <= s; ++h)  // slots 0..s are attached; refresh tree t's rects
+                if (h == s || slots[h].tree == t) placed[forest_.block_at(h)] = item_rect(forest_.block_at(h), scratch);
+            is_placed[it] = 1;
+        }
+        for (int t = 0; t < n_trees_ && t < 2; ++t) {
+            pack_tree(forest_, t);
+            double xm = 0, ym = 0;
+            for (int b : packed) {
+                xm = std::max(xm, scratch[b].x2());
+                ym = std::max(ym, scratch[b].y2());
+            }
+            conv_ext_[2 * t] = xm / W_;
+            conv_ext_[2 * t + 1] = ym / H_;
+        }
+    }
+
     // Grow an anchored island away from the nearest edges of the (estimated) outline.
     Frame initial_frame(const Rect& anchor) const {
         const double side = std::sqrt((1 + opt_.init_whitespace) * block_area_);
@@ -477,6 +975,58 @@ private:
     }
 
     // ---- Outline ------------------------------------------------------------------------------
+    // Outline the current (evaluated) state would need: each tree's extent from its corner,
+    // plus the overlap area (LB/RT and corner items) that has no single direction.
+    void measure_need(const Eval& e) {
+        double nw = W_, nh = H_;
+        for (int b : lb_blocks_) {
+            nw = std::max(nw, placement_[b].x2());
+            nh = std::max(nh, placement_[b].y2());
+        }
+        for (int b : anchored_blocks_) {
+            nw = std::max(nw, placement_[b].x2());
+            nh = std::max(nh, placement_[b].y2());
+        }
+        for (int b : rt_blocks_) {
+            nw = std::max(nw, W_ - placement_[b].x);
+            nh = std::max(nh, H_ - placement_[b].y);
+        }
+        need_w_ = nw;
+        need_h_ = nh;
+        need_ov_ = e.overlap;
+    }
+    bool w_pinned(bool pins_broken) const { (void)pins_broken; return w_pin_ > 0; }
+    bool h_pinned(bool pins_broken) const { return h_pin_ > 0 && !(pins_broken && w_pin_ > 0); }
+    // Needed growth factors per side (1 on a pinned side), the overlap spread over both.
+    void need_factors(bool pins_broken, double& fx, double& fy) const {
+        fx = w_pinned(pins_broken) ? 1.0 : std::max(1.0, need_w_ / W_);
+        fy = h_pinned(pins_broken) ? 1.0 : std::max(1.0, need_h_ / H_);
+        const double a = W_ * fx * H_ * fy;
+        const double g = (a + need_ov_) / a;  // overlap: grow the free sides evenly
+        const bool fw = !w_pinned(pins_broken), fh = !h_pinned(pins_broken);
+        if (fw && fh) { fx *= std::sqrt(g); fy *= std::sqrt(g); }
+        else if (fw) fx *= g;
+        else if (fh) fy *= g;
+    }
+    void adapt_aspect(bool pins_broken) {
+        if (opt_.grow_mode < 2) return;
+        double fx, fy;
+        need_factors(pins_broken, fx, fy);
+        if (opt_.grow_mode == 2) {  // fixed x1.05 area, split by the log of the needed factors
+            const double lx = std::log(fx), ly = std::log(fy);
+            const double g = std::log(1.05);
+            if (lx + ly > 1e-12) { fx = std::exp(g * lx / (lx + ly)); fy = std::exp(g * ly / (lx + ly)); }
+            else fx = fy = std::sqrt(1.05);
+        }
+        aspect_ = (W_ * fx) / (H_ * fy);
+    }
+    double grow_area(double A_now, bool pins_broken) const {
+        if (opt_.grow_mode == 0 || opt_.grow_mode == 2) return A_now * 1.05;
+        double fx, fy;
+        need_factors(pins_broken, fx, fy);
+        return A_now * std::clamp(fx * fy, opt_.grow_min, std::max(opt_.grow_min, opt_.grow_cap));
+    }
+
     void set_outline(double A, bool pins_broken = false) {
         const bool wp = w_pin_ > 0, hp = h_pin_ > 0 && !(pins_broken && wp);
         double W, H;
@@ -492,7 +1042,7 @@ private:
         } else {
             // Target aspect first; if one side hits its lower bound, give the other side
             // A / bound so the outline area still follows A.
-            W = std::sqrt(A * opt_.aspect);
+            W = std::sqrt(A * aspect_);
             H = A / W;
             if (H < h_min_) {
                 H = h_min_;
@@ -621,10 +1171,10 @@ private:
         for (int b : rt_blocks_) e.violation += overflow_area(placement_[b], W_, H_);
         if (opt_.mode == PackMode::kOverlap)
             for (int a : lb_blocks_)
-                for (int b : rt_blocks_) e.violation += overlap_area(placement_[a], placement_[b]);
+                for (int b : rt_blocks_) e.overlap += overlap_area(placement_[a], placement_[b]);
         for (int a : corner_blocks_) {  // pinned corners vs outline and preplaced blocks
             e.violation += overflow_area(placement_[a], W_, H_);
-            for (int o : obstacles_) e.violation += overlap_area(placement_[a], placement_[o]);
+            for (int o : obstacles_) e.overlap += overlap_area(placement_[a], placement_[o]);
         }
         for (int a : anchored_blocks_) e.violation += overflow_area(placement_[a], W_, H_);
         // Anchored islands: members route around obstacles, which voids the clamp proof,
@@ -639,7 +1189,8 @@ private:
         }
         for (size_t i = 0; i < corner_blocks_.size(); ++i)  // TL vs BR items
             for (size_t j = i + 1; j < corner_blocks_.size(); ++j)
-                e.violation += overlap_area(placement_[corner_blocks_[i]], placement_[corner_blocks_[j]]);
+                e.overlap += overlap_area(placement_[corner_blocks_[i]], placement_[corner_blocks_[j]]);
+        e.violation += e.overlap;
         return e;
     }
 
@@ -839,6 +1390,8 @@ private:
                      res.stats.moves ? double(res.stats.accepted) / res.stats.moves : 0.0,
                      res.stats.t0, res.stats.found_feasible, res.stats.best_area,
                      res.stats.best_hpwl, res.stats.seconds);
+        if (opt_.gp_init)
+            std::fprintf(stderr, "    gp seed: wl=%.4g overlap/area=%.3f\n", gp_wl_, gp_overlap_ / block_area_);
         for (const auto& ph : res.stats.phases)
             std::fprintf(stderr, "    W=%.1f H=%.1f ws=%.3f %s hpwl=%.4g min_violation=%.4g\n", ph.w, ph.h,
                          1 - block_area_ / (ph.w * ph.h), ph.feasible ? "ok  " : "FAIL", ph.best_hpwl,
@@ -860,6 +1413,8 @@ private:
     size_t movable_count_ = 0;
     int n_trees_ = 1;
     bool constrained_ = false;
+    double aspect_ = 1.0;  // current target W/H of free dimensions (grow_mode 2 / 3 adapt it)
+    double need_w_ = 0, need_h_ = 0, need_ov_ = 0;  // outline the least-violating state needs
     std::vector<int> obstacles_, lb_blocks_, rt_blocks_, corner_blocks_, coded_;
     std::vector<int> anchored_blocks_, anchored_packed_, group_rects_, idx_;
     int in_place_split_ = 0;
@@ -881,6 +1436,13 @@ private:
     int touched_island_ = -1, reshaped_var_ = -1;
     Shape reshaped_old_;
     long req_rejects_ = 0;
+    double gp_wl_ = 0, gp_overlap_ = 0;  // global placement seed diagnostics
+    Placement gp_pl_, seed_pl_;
+    long gp_exact_links_ = 0, gp_fallback_links_ = 0;
+    double conv_ext_[4] = {0, 0, 0, 0}, gp_ext_[4] = {0, 0, 0, 0}, cmp_ext_[2][4] = {};
+    std::vector<int> seed_tree_;
+    double seed_W_ = 0, seed_H_ = 0;
+    double gp_hpwl_ = 0, seed_hpwl_ = 0, seed_area_ = 0, seed_violation_ = 0;
 };
 
 }  // namespace
