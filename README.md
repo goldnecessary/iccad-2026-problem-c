@@ -2,7 +2,8 @@
 
 Classical floorplanner (B*-tree family + simulated annealing) for the
 [FloorSet](https://github.com/IntelLabs/FloorSet) ICCAD 2026 contest problem.
-Design notes and constraints are in [`CLAUDE.md`](CLAUDE.md).
+How the solver works, in plain terms: [`docs/HOW_IT_WORKS.md`](docs/HOW_IT_WORKS.md).
+Project rules and conventions: [`CLAUDE.md`](CLAUDE.md); full history: [`docs/DEVELOPMENT_LOG.md`](docs/DEVELOPMENT_LOG.md).
 
 ## Layout
 
@@ -15,6 +16,7 @@ Design notes and constraints are in [`CLAUDE.md`](CLAUDE.md).
 | `scripts/` | `evaluate.sh` (build + evaluate + summarize), `run_parallel.py` (multithreaded runner, official scoring), `summarize_results.py`, `viz.py` (floorplan viewer) |
 | `fpdev.py` | Shared dev helpers: load cases like the evaluator, official scoring |
 | `tests/` | Pipeline sanity tests; metric parity with the official evaluator |
+| `docs/` | `HOW_IT_WORKS.md` (current solver explained), `DEVELOPMENT_LOG.md` (milestone history) |
 | `analysis/` | Dataset statistics scripts and their outputs |
 | `results/` | Evaluation results (git-ignored) |
 | `baselines.json` | Per-case baseline HPWL / bbox area (from `--baseline`) |
