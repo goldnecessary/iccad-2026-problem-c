@@ -66,14 +66,27 @@ All 100 cases, 400 moves/block, RF = 1, mean of 2 seeds: **1.371** in 29 s total
 1.387, HPWL gap ~0.43, area gap ~0.23. Violations cost only ~×1.03: the gap is wirelength
 and area.
 
-## Next steps (in order)
-1. ~~Merge `gp-init` into `main`~~ — done (tests pass, 100/100 feasible, no fallbacks).
-2. Faster evaluation: cache unchanged island geometry, repack only the changed tree.
-3. Net-aware moves: reinsert a block next to a strongly connected (GP) neighbor.
-4. Experiment: boundary codes as priced instead of strict (option; keep only if it wins).
-5. Compaction inside the SA evaluation (the post-process only saves ~1.7% area).
-6. Best of K short runs; runtime calibration under the official runtime factor.
-7. Freeze, final 8-seed evaluation, ablation table for the report.
+## Remaining tasks (~1.5 weeks left as of 2026-12-08)
+Rules for every task: put the new behavior behind a `SolveOptions` field (default off until
+it wins); judge it on **8 seeds of the 24 largest cases on one machine**; report total
+runtime; merge to `main` only when `tests/test_pipeline.py` and `tests/test_metrics.py`
+pass (check the exit code). Mark a task done here with its measured result.
+
+Done: merge `gp-init` into `main` (2026-12-05: tests pass, 100/100 feasible, no fallbacks).
+
+| # | task | what | why | done when | est. |
+|---|---|---|---|---|---|
+| T1 | **Faster evaluation** | cache island geometry while its tree and shapes are unchanged; repack only the tree a move changed | quality still improves with more moves; runtime is scored | same results per seed, more moves/s (target 1.5–3x) | 2–3 d |
+| T2 | **Net-aware moves** | sometimes reinsert a block / item as a child of a strongly connected neighbor (GP / net weights) instead of a random spot | heaviest 10% of nets are ~2.6x their reference length | lower top-24 score than default over 8 seeds | 1–2 d |
+| T3 | **Priced boundary codes (experiment)** | let SA move a boundary block off its edge chain and pay ~4/N_soft per violation | strict edge chains cause much of the overflow (edges too short, obstacles at chain ends) | team agrees on the test first; keep only if it wins | 1–2 d |
+| T4 | **LP compaction after SA** | wirelength-minimizing LP with the block order fixed (x-LP + y-LP); full spec in `docs/LPCOMP.md`, prototype `analysis/lp_compaction_prototype.py` | prototype: −0.016 on the top-24 (both seeds, 24/24 accepted); area unchanged | C++ version < 50 ms per large case and wins over 8 seeds | 2–3 d |
+| T5 | **Compaction inside SA** | let the SA evaluation see compacted area (cheap compaction, every few moves or on candidates) | area is the second-largest loss; post-SA compaction saves only ~1.7% | wins over 8 seeds at acceptable runtime; needs T1 first | 2–3 d |
+| T6 | **Best of K + runtime calibration** | 2–3 shorter runs per case, keep the best; choose moves/block (maybe by case size) under the official runtime factor | single cases swing a lot (case 69: 1.62 vs 2.60) | better score at the same total runtime | 1–2 d |
+| T7 | **Freeze + report** | stop features; final 8-seed run of all 100 cases on one machine; ablation table M1 → final (history in `docs/DEVELOPMENT_LOG.md`) | deliverable | report numbers reproducible from `main` | last 2–3 d |
+
+Order: T1 and T2 in parallel → T3, T4 (and T5 after T1) → T6 → T7. Not planned: Track B
+(legalization-based flow), QP warm start for GP, islands wrapping around corners, more
+special-case work (violations total only ~x1.03).
 
 ## Where things are written up
 - `analysis/FINDINGS.md` — validation-set statistics and what they imply.
