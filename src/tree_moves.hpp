@@ -36,17 +36,30 @@ public:
     // Requirement-preserving placement of `content` (in tree t) as a child of `host`:
     // whether host may take it, and on which sides (row -> left only, col -> right only).
     static bool side_allowed(const Req& r, bool as_left) { return !((r.row && !as_left) || (r.col && as_left)); }
+    // Optional bias for move(): prefer attaching beside a strongly connected neighbor.
+    // affinity[content_a * n + content_b] = connection strength (0 = none); n = #contents.
+    // gp_xy[2*content + 0/1] = GP (or proxy) center; empty = ignore proximity.
+    struct MoveHint {
+        const double* affinity = nullptr;  // row-major n x n, or null
+        int n = 0;
+        const double* gp_xy = nullptr;     // 2 * n, or null
+        double prob = 0;                   // 0 = uniform random host (default)
+    };
+
     // Random requirement-preserving swap / move. Return false if nothing changed.
     bool swap(BStarTree& tree, const std::vector<Req>& req, Rng& rng);
     bool move(BStarTree& tree, const std::vector<Req>& req, Rng& rng);
+    bool move(BStarTree& tree, const std::vector<Req>& req, Rng& rng, const MoveHint& hint);
     // Safety net: does every slot satisfy its content's requirement?
     bool all_fit(const BStarTree& tree, const std::vector<Req>& req);
 
 private:
     int random_unlocked_slot(const BStarTree& tree, const std::vector<Req>& req, Rng& rng);
     bool insert_as_left(const Req& r, Rng& rng) const { return r.row ? true : r.col ? false : rng.coin(); }
+    int pick_host(int content, const BStarTree& tree, Rng& rng, const MoveHint& hint) const;
     std::vector<BStarTree::SlotInfo> slots_;
     std::vector<int> cand_;
+    mutable std::vector<double> host_score_;
 };
 
 }  // namespace fp

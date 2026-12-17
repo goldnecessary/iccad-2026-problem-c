@@ -14,6 +14,8 @@ find_package(Python 3.10 REQUIRED COMPONENTS Interpreter Development.Module)
 execute_process(
   COMMAND "${Python_EXECUTABLE}" -m pybind11 --cmakedir
   OUTPUT_VARIABLE pybind11_DIR OUTPUT_STRIP_TRAILING_WHITESPACE)
+# Windows pybind11 may print a quoted path; strip quotes so find_package can use it.
+string(REPLACE "\"" "" pybind11_DIR "${pybind11_DIR}")
 find_package(pybind11 CONFIG REQUIRED)
 
 # Pure C++ core (no Python dependency) so it can also back a standalone CLI / tests.
@@ -22,6 +24,7 @@ add_library(fp_core STATIC
   src/compaction.cpp
   src/feasibility.cpp
   src/global_place.cpp
+  src/lp_compact.cpp
   src/metrics.cpp
   src/packing.cpp
   src/sa.cpp

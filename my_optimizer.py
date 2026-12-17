@@ -21,6 +21,21 @@ for _p in (ROOT / "build", ROOT / "FloorSet" / "iccad2026contest", ROOT / "Floor
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
+# On Windows, MinGW-built extensions need their runtime DLLs discoverable (Python 3.8+
+# no longer searches PATH for dependencies of extension modules).
+if sys.platform == "win32":
+    import os
+    for _dll_dir in (
+        ROOT / "build",
+        Path(r"C:\msys64\ucrt64\bin"),
+        Path(sys.base_prefix),
+    ):
+        if _dll_dir.is_dir():
+            try:
+                os.add_dll_directory(str(_dll_dir))
+            except (OSError, AttributeError):
+                pass
+
 from iccad2026_evaluate import FloorplanOptimizer  # noqa: E402
 
 try:

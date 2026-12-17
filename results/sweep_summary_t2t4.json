@@ -1,0 +1,62 @@
+[
+  {
+    "label": "base100",
+    "path": "C:\\Users\\seanlyw613\\Desktop\\EDA final\\_teammate_repo\\results\\20261217-173957_base100.json",
+    "total_score": 1.3585441021402405,
+    "mean_hpwl_gap": 0.33790759946350185,
+    "mean_area_gap": 0.17764524386583042,
+    "mean_v_rel": 0.02072733211583891,
+    "mean_cost": 1.3171211754877132,
+    "wall_seconds": 15.2990601999918,
+    "seed": 0,
+    "moves": 400.0,
+    "lp": false,
+    "net": false,
+    "feasible": 100
+  },
+  {
+    "label": "lp100",
+    "path": "C:\\Users\\seanlyw613\\Desktop\\EDA final\\_teammate_repo\\results\\20261217-174035_lp100.json",
+    "total_score": 1.3476744839546588,
+    "mean_hpwl_gap": 0.3172324477034486,
+    "mean_area_gap": 0.17762259498933222,
+    "mean_v_rel": 0.020538652870555885,
+    "mean_cost": 1.3057927973234422,
+    "wall_seconds": 15.43237749999389,
+    "seed": 0,
+    "moves": 400.0,
+    "lp": true,
+    "net": false,
+    "feasible": 100
+  },
+  {
+    "label": "net100",
+    "path": "C:\\Users\\seanlyw613\\Desktop\\EDA final\\_teammate_repo\\results\\20261217-174112_net100.json",
+    "total_score": 1.352525837654958,
+    "mean_hpwl_gap": 0.3252854548471815,
+    "mean_area_gap": 0.2011804776397135,
+    "mean_v_rel": 0.017259217892589475,
+    "mean_cost": 1.309749263462119,
+    "wall_seconds": 14.916466399998171,
+    "seed": 0,
+    "moves": 400.0,
+    "lp": false,
+    "net": true,
+    "feasible": 100
+  },
+  {
+    "label": "both100",
+    "path": "C:\\Users\\seanlyw613\\Desktop\\EDA final\\_teammate_repo\\results\\20261217-174150_both100.json",
+    "total_score": 1.3407137148129518,
+    "mean_hpwl_gap": 0.30381895799692527,
+    "mean_area_gap": 0.2011804776397135,
+    "mean_v_rel": 0.016824435283893824,
+    "mean_cost": 1.2975214235269836,
+    "wall_seconds": 15.640253700024914,
+    "seed": 0,
+    "moves": 400.0,
+    "lp": true,
+    "net": true,
+    "feasible": 100
+  }
+]

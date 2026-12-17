@@ -156,6 +156,68 @@ public:
         viol_weight_ = n_soft > 0 ? 4.0 / n_soft : 0.0;
         for (int i = 0; i < p.n(); ++i)
             if (p.blocks[i].boundary) coded_.push_back(i);
+        if (opt_.net_aware_moves) build_net_affinity();
+    }
+
+    // Block-block net weights, then item-item / per-island member affinities for T2 moves.
+    void build_net_affinity() {
+        const int n = p_.n();
+        block_aff_.assign(static_cast<size_t>(n) * n, 0.0);
+        for (const B2BNet& e : p_.b2b) {
+            block_aff_[e.a * n + e.b] += e.w;
+            block_aff_[e.b * n + e.a] += e.w;
+        }
+        const int m = static_cast<int>(items_.size());
+        item_aff_.assign(static_cast<size_t>(m) * m, 0.0);
+        item_gp_xy_.assign(static_cast<size_t>(m) * 2, 0.0);
+        auto item_blocks = [&](int it, std::vector<int>& out) {
+            out.clear();
+            if (items_[it].block >= 0) out.push_back(items_[it].block);
+            else if (items_[it].island >= 0) out = islands_[items_[it].island].members;
+        };
+        std::vector<int> ba, bb;
+        for (int a = 0; a < m; ++a) {
+            item_blocks(a, ba);
+            for (int b = a + 1; b < m; ++b) {
+                item_blocks(b, bb);
+                double w = 0;
+                for (int i : ba)
+                    for (int j : bb) w += block_aff_[i * n + j];
+                item_aff_[a * m + b] = item_aff_[b * m + a] = w;
+            }
+        }
+        island_aff_.resize(islands_.size());
+        island_gp_xy_.resize(islands_.size());
+        for (size_t ii = 0; ii < islands_.size(); ++ii) {
+            const Island& isl = islands_[ii];
+            const int k = static_cast<int>(isl.members.size());
+            island_aff_[ii].assign(static_cast<size_t>(k) * k, 0.0);
+            island_gp_xy_[ii].assign(static_cast<size_t>(k) * 2, 0.0);
+            for (int a = 0; a < k; ++a)
+                for (int b = a + 1; b < k; ++b) {
+                    const double w = block_aff_[isl.members[a] * n + isl.members[b]];
+                    island_aff_[ii][a * k + b] = island_aff_[ii][b * k + a] = w;
+                }
+        }
+    }
+
+    TreeMover::MoveHint forest_hint() const {
+        TreeMover::MoveHint h;
+        if (!opt_.net_aware_moves || item_aff_.empty()) return h;
+        h.affinity = item_aff_.data();
+        h.n = static_cast<int>(items_.size());
+        h.gp_xy = item_gp_xy_.empty() ? nullptr : item_gp_xy_.data();
+        h.prob = opt_.net_aware_prob;
+        return h;
+    }
+    TreeMover::MoveHint island_hint(int ii) const {
+        TreeMover::MoveHint h;
+        if (!opt_.net_aware_moves || ii < 0 || ii >= static_cast<int>(island_aff_.size())) return h;
+        h.affinity = island_aff_[ii].data();
+        h.n = static_cast<int>(islands_[ii].members.size());
+        h.gp_xy = island_gp_xy_[ii].empty() ? nullptr : island_gp_xy_[ii].data();
+        h.prob = opt_.net_aware_prob;
+        return h;
     }
 
     SAResult run() {
@@ -617,6 +679,29 @@ private:
                 }
             gp_hpwl_ = hpwl(p_, tmp).total();
             gp_pl_ = std::move(tmp);
+        }
+        // T2: remember GP centers for net-aware reinsertion (forest items + island members).
+        if (opt_.net_aware_moves && !item_gp_xy_.empty()) {
+            for (int k = 0; k < m; ++k) {
+                const int it = forest_items[k];
+                item_gp_xy_[2 * it] = g.center[k].x;
+                item_gp_xy_[2 * it + 1] = g.center[k].y;
+            }
+            for (size_t ii = 0; ii < islands_.size(); ++ii) {
+                const Island& isl = islands_[ii];
+                for (size_t a = 0; a < isl.members.size(); ++a) {
+                    const int b = isl.members[a];
+                    const int own = owner[b];
+                    if (own >= 0) {
+                        island_gp_xy_[ii][2 * a] = g.center[own].x + off[b].x;
+                        island_gp_xy_[ii][2 * a + 1] = g.center[own].y + off[b].y;
+                    } else {
+                        const Point c = center(b);
+                        island_gp_xy_[ii][2 * a] = c.x;
+                        island_gp_xy_[ii][2 * a + 1] = c.y;
+                    }
+                }
+            }
         }
 
         // Tree per item: required, else the corner it is closer to.
@@ -1297,7 +1382,7 @@ private:
                 return true;
             }
             const bool ok = rng_.coin() ? mover_.swap(isl.tree, isl.req, rng_)
-                                        : mover_.move(isl.tree, isl.req, rng_);
+                                        : mover_.move(isl.tree, isl.req, rng_, island_hint(touched_island_));
             if (!ok) return false;
             if (!mover_.all_fit(isl.tree, isl.req)) return reject_bug();
             return true;
@@ -1308,7 +1393,7 @@ private:
         if (r < 0.7) {
             last_ = Move::kForest;
             const bool ok = r < 0.3 ? mover_.swap(forest_, item_req_, rng_)
-                                    : mover_.move(forest_, item_req_, rng_);
+                                    : mover_.move(forest_, item_req_, rng_, forest_hint());
             if (!ok) return false;
             if (!mover_.all_fit(forest_, item_req_)) return reject_bug();
             return true;
@@ -1443,6 +1528,9 @@ private:
     std::vector<int> seed_tree_;
     double seed_W_ = 0, seed_H_ = 0;
     double gp_hpwl_ = 0, seed_hpwl_ = 0, seed_area_ = 0, seed_violation_ = 0;
+    // T2 net-aware move tables (empty when net_aware_moves is off).
+    std::vector<double> block_aff_, item_aff_, item_gp_xy_;
+    std::vector<std::vector<double>> island_aff_, island_gp_xy_;
 };
 
 }  // namespace

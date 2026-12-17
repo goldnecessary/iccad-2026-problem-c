@@ -2,6 +2,7 @@
 
 #include "compaction.hpp"
 #include "feasibility.hpp"
+#include "lp_compact.hpp"
 #include "metrics.hpp"
 #include "shapes.hpp"
 #include "shelf_packer.hpp"
@@ -21,6 +22,16 @@ void post_compact(const Problem& p, const SolveOptions& opt, SAResult& res) {
     if (score(p, c, b).cost <= score(p, res.placement, b).cost) res.placement = c;
 }
 
+void post_lp_compact(const Problem& p, const SolveOptions& opt, SAResult& res) {
+    if (!opt.lp_compact) return;
+    LPCompactOptions lo;
+    lo.area_weight = opt.area_weight;
+    const Placement c = lp_compact(p, res.placement, lo);
+    if (!check_feasibility(p, c).ok()) return;
+    const Baseline b = estimate_baseline(p, hpwl(p, res.placement).total());
+    if (score(p, c, b).cost <= score(p, res.placement, b).cost) res.placement = c;
+}
+
 }  // namespace
 
 SAResult solve_detailed(const Problem& p, const SolveOptions& opt) {
@@ -29,6 +40,7 @@ SAResult solve_detailed(const Problem& p, const SolveOptions& opt) {
         const FeasibilityReport r = check_feasibility(p, res.placement);
         if (r.ok()) {
             post_compact(p, opt, res);
+            post_lp_compact(p, opt, res);
             return res;
         }
         // A "feasible" SA state that fails the checker is a bug: always report it.
@@ -44,6 +56,7 @@ SAResult solve_detailed(const Problem& p, const SolveOptions& opt) {
         SAResult r2 = anneal(p, retry);
         if (r2.stats.found_feasible && check_feasibility(p, r2.placement).ok()) {
             post_compact(p, opt, r2);
+            post_lp_compact(p, opt, r2);
             return r2;
         }
     }

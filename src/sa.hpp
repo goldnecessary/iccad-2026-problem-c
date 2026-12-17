@@ -63,6 +63,12 @@ struct SAOptions {
     double grow_cap = 1.3;         // max area factor per failed phase (grow_mode 1 / 3)
     double grow_min = 1.01;        // min area factor per failed phase (grow_mode 1 / 3)
     bool compact = true;           // post-process: constraint-graph compaction (kept if better)
+    // T2: on delete-reinsert, sometimes attach next to a strongly connected neighbor (net
+    // weight and/or GP proximity) instead of a uniform random legal host. Default off.
+    bool net_aware_moves = false;
+    double net_aware_prob = 0.35;  // fraction of move() attempts that bias the host
+    // T4: after SA (+ existing compaction), wirelength LP with fixed relative order.
+    bool lp_compact = false;
 };
 
 struct PhaseLog {

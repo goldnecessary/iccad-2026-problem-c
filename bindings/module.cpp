@@ -13,6 +13,7 @@
 #include <string>
 
 #include "feasibility.hpp"
+#include "lp_compact.hpp"
 #include "metrics.hpp"
 #include "problem.hpp"
 #include "solver.hpp"
@@ -178,7 +179,26 @@ PYBIND11_MODULE(fpcore, m) {
         .def_readwrite("grow_mode", &fp::SolveOptions::grow_mode)
         .def_readwrite("grow_cap", &fp::SolveOptions::grow_cap)
         .def_readwrite("grow_min", &fp::SolveOptions::grow_min)
-        .def_readwrite("compact", &fp::SolveOptions::compact);
+        .def_readwrite("compact", &fp::SolveOptions::compact)
+        .def_readwrite("net_aware_moves", &fp::SolveOptions::net_aware_moves)
+        .def_readwrite("net_aware_prob", &fp::SolveOptions::net_aware_prob)
+        .def_readwrite("lp_compact", &fp::SolveOptions::lp_compact);
+
+    m.def(
+        "lp_compact",
+        [](const fp::Problem& p, DArr pos, double area_weight) {
+            fp::LPCompactOptions lo;
+            lo.area_weight = area_weight;
+            const fp::Placement inn = to_placement(pos, p.n());  // numpy access needs the GIL
+            fp::Placement pl;
+            {
+                py::gil_scoped_release release;
+                pl = fp::lp_compact(p, inn, lo);
+            }
+            return to_array(pl);
+        },
+        py::arg("problem"), py::arg("positions"), py::arg("area_weight") = 1.0,
+        "Wirelength LP compaction with fixed relative order (2^-11 snap).");
 
     m.def(
         "solve",

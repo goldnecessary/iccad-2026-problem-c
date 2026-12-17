@@ -81,7 +81,44 @@ bool TreeMover::swap(BStarTree& tree, const std::vector<Req>& req, Rng& rng) {
     return true;
 }
 
+int TreeMover::pick_host(int content, const BStarTree& tree, Rng& rng, const MoveHint& hint) const {
+    const int m = static_cast<int>(cand_.size());
+    if (m == 1) return cand_[0];
+    if (!hint.affinity || hint.n <= 0 || hint.prob <= 0 || rng.uniform() >= hint.prob)
+        return cand_[rng.below(m)];
+    host_score_.resize(m);
+    double sum = 0;
+    for (int i = 0; i < m; ++i) {
+        const int other = tree.block_at(cand_[i]);
+        double s = 0;
+        if (content >= 0 && content < hint.n && other >= 0 && other < hint.n)
+            s = hint.affinity[content * hint.n + other];
+        if (hint.gp_xy && content >= 0 && content < hint.n && other >= 0 && other < hint.n) {
+            const double dx = hint.gp_xy[2 * content] - hint.gp_xy[2 * other];
+            const double dy = hint.gp_xy[2 * content + 1] - hint.gp_xy[2 * other + 1];
+            const double dist = std::sqrt(dx * dx + dy * dy);
+            // Prefer net-heavy and GP-near hosts; small base keeps a legal fallback.
+            s = (s + 1e-3) / (1.0 + dist);
+        } else {
+            s = s + 1e-3;
+        }
+        host_score_[i] = s;
+        sum += s;
+    }
+    if (sum <= 0) return cand_[rng.below(m)];
+    double u = rng.uniform() * sum;
+    for (int i = 0; i < m; ++i) {
+        u -= host_score_[i];
+        if (u <= 0) return cand_[i];
+    }
+    return cand_[m - 1];
+}
+
 bool TreeMover::move(BStarTree& tree, const std::vector<Req>& req, Rng& rng) {
+    return move(tree, req, rng, MoveHint{});
+}
+
+bool TreeMover::move(BStarTree& tree, const std::vector<Req>& req, Rng& rng, const MoveHint& hint) {
     if (tree.size() < 2) return false;
     const int a = random_unlocked_slot(tree, req, rng);
     if (a < 0) return false;
@@ -89,7 +126,8 @@ bool TreeMover::move(BStarTree& tree, const std::vector<Req>& req, Rng& rng) {
     const int leaf = tree.detach(a, rng);
     if (leaf < 0) return false;
     tree.slot_info(slots_);
-    const Req& r = req[tree.block_at(leaf)];
+    const int content = tree.block_at(leaf);
+    const Req& r = req[content];
     cand_.clear();
     for (int t = 0; t < tree.size(); ++t)
         if (t != leaf && can_host(r, slots_[t])) cand_.push_back(t);
@@ -97,7 +135,7 @@ bool TreeMover::move(BStarTree& tree, const std::vector<Req>& req, Rng& rng) {
         tree = backup;
         return false;
     }
-    tree.attach(leaf, cand_[rng.below(static_cast<int>(cand_.size()))], insert_as_left(r, rng));
+    tree.attach(leaf, pick_host(content, tree, rng, hint), insert_as_left(r, rng));
     return true;
 }
 

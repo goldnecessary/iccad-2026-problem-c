@@ -62,6 +62,10 @@ def main():
     ap.add_argument("--gp-iters", type=int, default=400)
     ap.add_argument("--gp-lambda-max", type=float, default=200.0)
     ap.add_argument("--gp-t-start", type=float, default=0.003)
+    ap.add_argument("--net-aware", action="store_true", help="T2: bias reinsert toward net/GP neighbors")
+    ap.add_argument("--net-aware-prob", type=float, default=0.35)
+    ap.add_argument("--lp-compact", action="store_true", help="T4: wirelength LP after SA compaction")
+    ap.add_argument("--no-compact", action="store_true", help="disable constraint-graph compaction")
     ap.add_argument("--threads", type=int, default=os.cpu_count())
     ap.add_argument("--label", default="run")
     ap.add_argument("--verbose", action="store_true")
@@ -80,7 +84,9 @@ def main():
                          anchored_islands=not args.no_anchored,
                          in_place_islands=not args.no_in_place, pin_patience=args.pin_patience,
                          gp_init=not args.no_gp, gp_iters=args.gp_iters,
-                         gp_lambda_max=args.gp_lambda_max, gp_t_start=args.gp_t_start)
+                         gp_lambda_max=args.gp_lambda_max, gp_t_start=args.gp_t_start,
+                         net_aware_moves=args.net_aware, net_aware_prob=args.net_aware_prob,
+                         lp_compact=args.lp_compact, compact=not args.no_compact)
 
     def work(i):
         c = cases[i]
