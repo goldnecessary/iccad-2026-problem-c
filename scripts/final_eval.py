@@ -118,8 +118,10 @@ def git_state():
     try:
         rev = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
                              text=True, check=True).stdout.strip()
-        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT,
-                               capture_output=True, text=True, check=True).stdout.strip() != ""
+        # Ignore this script's own outputs (deleting old results must not mark the code dirty).
+        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no", "--", ".",
+                                f":(exclude){OUT.relative_to(ROOT)}", f":(exclude){REPORT.relative_to(ROOT)}"],
+                               cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip() != ""
         return rev + ("-dirty" if dirty else "")
     except (OSError, subprocess.CalledProcessError):
         return "unknown"
