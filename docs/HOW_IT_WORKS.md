@@ -29,6 +29,66 @@ hold automatically**. Then the optimizer (simulated annealing, SA) only has to c
 wirelength and area. Violations that cannot be avoided (real conflicts in the input) are
 allowed but charged at their real price.
 
+### Background: B\*-trees, HB\*-trees and MP-trees
+
+Our representation combines two known extensions of the B\*-tree. Neither is used exactly
+as published.
+
+**B\*-tree** (Chang et al., DAC 2000). A binary tree that encodes a packing toward the
+bottom-left corner. The root sits at (0, 0). A node's **left child** is placed immediately
+to its right, and its **right child** directly above it, at the same x. Each block then drops
+down until it rests on the blocks already placed (tracked with a "contour", the skyline of
+the layout so far). Any tree gives a layout with no overlaps, and SA explores layouts by
+editing the tree: swap two nodes, move a node, reshape a soft block.
+
+```
+     tree               layout
+      A                 +---+
+     / \                | C |
+    B   C               +---+---+
+                        | A | B |
+                        +---+---+
+  (B = left child of A: right of A;  C = right child of A: above A)
+```
+
+A plain B\*-tree has two gaps for this contest. It packs everything toward one corner, so
+nothing can be required to touch the right or top edge. And nothing keeps a cluster's blocks
+together.
+
+**HB\*-tree** (hierarchical B\*-tree; Lin, Chang, Lin, TCAD 2009). It was made for analog
+placement, where groups of devices must stay together, there as symmetric groups. Each group
+is packed by **its own small B\*-tree** into one rigid shape, an "island", and the island
+then sits as **one node** in the top-level tree. Moves either rearrange the top-level tree
+(the island moves as a whole) or rearrange inside one island.
+- **How we use it:** every cluster (grouping constraint) becomes an island.
+- **What we changed:** the original guarantees symmetry, not connectivity, and a plain
+  B\*-tree can leave a gap inside an island. A block placed to the right of its parent can
+  drop to the floor below the parent's bottom edge and touch nothing. Our **clamp rule**
+  (`src/packing.cpp`) lifts such a block to the parent's bottom edge, so every block shares
+  an edge with an earlier one. Every island is therefore one connected piece **by
+  construction**, which the contest checks exactly.
+
+**MP-tree** (Chen et al., DAC 2007). It was made for mixed-size macro placement. It uses
+**several B\*-trees, each packing toward a different corner** of the chip, so the macros
+hug the chip edges and leave the center free.
+- **How we use it:** two corner trees. **LB** packs toward the bottom-left corner and
+  **RT** toward the top-right; RT is the same packer in a mirrored frame. With two corners,
+  blocks can reach all four edges.
+- **Boundary codes become tree positions:**
+  - In each tree, the chain of left children from the root runs along one edge: the bottom
+    edge for LB, the top edge for RT.
+  - The chain of right children runs along another: the left edge for LB, the right edge
+    for RT.
+  - A block that must touch an edge is only ever placed on the matching chain. Every SA
+    move keeps this rule, so boundary constraints also hold by construction.
+- **The other two corners:** blocks that need the top-left or bottom-right corner are
+  pinned there, and both trees pack around them.
+- **What it costs:** the two trees can overlap where they meet in the middle. This overlap
+  is the one thing the SA has to remove with a penalty.
+
+Together: MP-tree corner trees handle the **boundary** constraints, HB\*-tree islands with
+the clamp rule handle **grouping**, and one shared shape per group handles **MIB**.
+
 ## 3. Vocabulary
 
 | term | meaning |
