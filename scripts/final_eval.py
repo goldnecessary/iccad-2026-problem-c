@@ -35,6 +35,7 @@ CONFIGS = {
     "LP": dict(lp_compact=1),
     "NET": dict(net_aware_moves=1),
     "BOTH": dict(lp_compact=1, net_aware_moves=1),
+    "LPX": dict(lp_compact=1, lp_exact=1),
 }
 DESCRIPTION = {
     "M5": "trees + constraints (random start)",
@@ -43,6 +44,7 @@ DESCRIPTION = {
     "LP": "M7a + LP compaction (T4)",
     "NET": "M7a + net-aware moves (T2)",
     "BOTH": "M7a + LP compaction + net-aware moves",
+    "LPX": "M7a + exact LP compaction (T4, HiGHS)",
 }
 
 
@@ -146,12 +148,18 @@ def report(configs, seeds):
             return
         base = mean_se([summarize([r for r in rows if r["n"] >= 97])["score"]
                         for rows in loaded["M7a"].values()])[0]
-        for name in ("LP", "NET", "BOTH"):
+        for name in ("LP", "NET", "BOTH", "LPX"):
             if name in loaded:
                 m = mean_se([summarize([r for r in rows if r["n"] >= 97])["score"]
                              for rows in loaded[name].values()])[0]
                 verdict = "WIN" if m < base - 0.015 else ("no clear difference" if abs(m - base) <= 0.015 else "LOSS")
                 p(f"- {name} vs M7a (24 largest): {m - base:+.4f} → **{verdict}** (threshold ±0.015)")
+        if "LP" in loaded and "LPX" in loaded:  # same SA path per seed: paired difference
+            common = sorted(set(loaded["LP"]) & set(loaded["LPX"]))
+            d = [summarize([r for r in loaded["LPX"][s] if r["n"] >= 97])["score"]
+                 - summarize([r for r in loaded["LP"][s] if r["n"] >= 97])["score"] for s in common]
+            dm, dse = mean_se(d)
+            p(f"- LPX vs LP (24 largest, paired over {len(d)} seeds): {dm:+.4f} ± {dse:.4f}")
         p("")
 
     table("Decision: 24 largest cases (k ≥ 97)", lambda r: r["n"] >= 97, decision_note)

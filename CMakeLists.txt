@@ -18,6 +18,20 @@ execute_process(
 string(REPLACE "\"" "" pybind11_DIR "${pybind11_DIR}")
 find_package(pybind11 CONFIG REQUIRED)
 
+# HiGHS (MIT) for the exact LP compaction (SolveOptions::lp_exact). Static + PIC so it can
+# be linked into the Python module.
+include(FetchContent)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(ZLIB OFF CACHE BOOL "" FORCE)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+FetchContent_Declare(highs
+  GIT_REPOSITORY https://github.com/ERGO-Code/HiGHS.git
+  GIT_TAG v1.16.1
+  GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(highs)
+
 # Pure C++ core (no Python dependency) so it can also back a standalone CLI / tests.
 add_library(fp_core STATIC
   src/bstar.cpp
@@ -34,6 +48,7 @@ add_library(fp_core STATIC
   src/solver.cpp
   src/tree_moves.cpp)
 target_include_directories(fp_core PUBLIC src)
+target_link_libraries(fp_core PRIVATE highs::highs)
 set_target_properties(fp_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(fp_core PRIVATE -Wall -Wextra -Wpedantic)
 

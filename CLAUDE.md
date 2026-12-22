@@ -74,12 +74,18 @@ pass (check the exit code). Mark a task done here with its measured result.
 
 Done: merge `gp-init` into `main` (2026-12-05: tests pass, 100/100 feasible, no fallbacks).
 
+Done: **T4** (2026-12-22, on `freeze`; options `lp_compact=1, lp_exact=1`, still default off): exact
+LP with HiGHS (warm-started from the coordinate-descent solver; see `src/lp_compact.cpp`).
+8 seeds, eda38: top-24 1.3805 vs M7a 1.3978 (−0.017, WIN), vs coordinate-descent LP −0.0052 ± 0.0007
+(better on all 8 seeds); all 100 cases 1.3776; LP step median 31 ms per large case, total
+runtime 45.4 s vs 42.9 s (+5.8%). Tables: `analysis/FINAL_EVAL.md` (`scripts/final_eval.py`).
+
 | # | task | what | why | done when | est. |
 |---|---|---|---|---|---|
 | T1 | **Faster evaluation** | cache island geometry while its tree and shapes are unchanged; repack only the tree a move changed | quality still improves with more moves; runtime is scored | same results per seed, more moves/s (target 1.5–3x) | 2–3 d |
 | T2 | **Net-aware moves** | sometimes reinsert a block / item as a child of a strongly connected neighbor (GP / net weights) instead of a random spot | heaviest 10% of nets are ~2.6x their reference length | lower top-24 score than default over 8 seeds | 1–2 d |
 | T3 | **Priced boundary codes (experiment)** | let SA move a boundary block off its edge chain and pay ~4/N_soft per violation | strict edge chains cause much of the overflow (edges too short, obstacles at chain ends) | team agrees on the test first; keep only if it wins | 1–2 d |
-| T4 | **LP compaction after SA** | wirelength-minimizing LP with the block order fixed (x-LP + y-LP); full spec in `docs/LPCOMP.md`, prototype `analysis/lp_compaction_prototype.py` | prototype: −0.016 on the top-24 (both seeds, 24/24 accepted); area unchanged | C++ version < 50 ms per large case and wins over 8 seeds | 2–3 d |
+| T4 | ~~**LP compaction after SA**~~ **done** (see above) | wirelength-minimizing LP with the block order fixed (x-LP + y-LP); full spec in `docs/LPCOMP.md`, prototype `analysis/lp_compaction_prototype.py` | prototype: −0.016 on the top-24 (both seeds, 24/24 accepted); area unchanged | C++ version < 50 ms per large case and wins over 8 seeds | 2–3 d |
 | T5 | **Compaction inside SA** | let the SA evaluation see compacted area (cheap compaction, every few moves or on candidates) | area is the second-largest loss; post-SA compaction saves only ~1.7% | wins over 8 seeds at acceptable runtime; needs T1 first | 2–3 d |
 | T6 | **Best of K + runtime calibration** | 2–3 shorter runs per case, keep the best; choose moves/block (maybe by case size) under the official runtime factor | single cases swing a lot (case 69: 1.62 vs 2.60) | better score at the same total runtime | 1–2 d |
 | T7 | **Freeze + report** | stop features; final 8-seed run of all 100 cases on one machine; ablation table M1 → final (history in `docs/DEVELOPMENT_LOG.md`) | deliverable | report numbers reproducible from `main` | last 2–3 d |

@@ -8,6 +8,7 @@ namespace fp {
 
 struct LPCompactOptions {
     double area_weight = 1.0;  // scales λ vs the official HPWL/area trade-off
+    bool exact = false;        // HiGHS (exact LP vertex) instead of coordinate descent
 };
 
 // Re-optimize coordinates; shapes unchanged. Returns the input placement if the LP is

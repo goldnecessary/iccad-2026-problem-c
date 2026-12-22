@@ -2,13 +2,20 @@
 // Specialized solver: equality classes (cluster abutment / edge pins) + cyclic
 // coordinate descent with exact 1-D weighted medians under difference-constraint
 // windows. Snap free roots to 2^-11; propagate rigid offsets exactly.
+// LPCompactOptions::exact: the same LP solved exactly by HiGHS (solve_axis_exact).
 #include "lp_compact.hpp"
 
 #include <algorithm>
+#include <cstdint>
+#include <map>
 #include <cmath>
 #include <numeric>
 #include <vector>
 
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-parameter"
+#include "Highs.h"
+#pragma GCC diagnostic pop
 #include "grid.hpp"
 #include "metrics.hpp"
 
@@ -370,6 +377,186 @@ bool solve_axis(const Problem& p, Placement& P, char axis, double lam,
     return true;
 }
 
+
+// Exact version of solve_axis: the LP of docs/LPCOMP.md §2.2-2.3 (as in
+// analysis/lp_compaction_prototype.py), solved by HiGHS dual simplex so the optimum is a
+// vertex. Columns: x_i (n), |.| aux per b2b net, per p2b net, far edge E.
+bool solve_axis_exact(const Problem& p, Placement& P, char axis, double lam,
+                      const std::vector<PairAxis>& axes, const std::vector<ClusterEdge>& tree) {
+    const int n = p.n();
+    const int lo_bit = axis == 'x' ? kLeft : kBottom;
+    const int hi_bit = axis == 'x' ? kRight : kTop;
+    std::vector<double> size(n), x0(n);
+    double E0 = 0;
+    for (int i = 0; i < n; ++i) {
+        size[i] = axis == 'x' ? P[i].w : P[i].h;
+        x0[i] = axis == 'x' ? P[i].x : P[i].y;
+        E0 = std::max(E0, x0[i] + size[i]);
+    }
+    // Merge parallel nets (same block pair; same block + same pin coordinate on this axis):
+    // their |.| terms are identical, so one term with the summed weight is exact.
+    struct BB { int i, j; double w; };
+    struct PB { int j; double c, w; };
+    std::vector<BB> bbs;
+    std::vector<PB> pbs;
+    {
+        std::map<std::pair<int, int>, int> seen;
+        for (const B2BNet& e : p.b2b) {
+            if (e.a == e.b) continue;
+            const auto key = std::minmax(e.a, e.b);
+            auto [it, fresh] = seen.try_emplace({key.first, key.second}, static_cast<int>(bbs.size()));
+            if (fresh) bbs.push_back({e.a, e.b, e.w});
+            else bbs[it->second].w += e.w;
+        }
+        std::map<std::pair<int, double>, int> seen_p;
+        for (const P2BNet& e : p.p2b) {
+            const double pc = axis == 'x' ? p.pins[e.pin].x : p.pins[e.pin].y;
+            auto [it, fresh] = seen_p.try_emplace({e.block, pc}, static_cast<int>(pbs.size()));
+            if (fresh) pbs.push_back({e.block, pc, e.w});
+            else pbs[it->second].w += e.w;
+        }
+    }
+    const int nb = static_cast<int>(bbs.size()), np = static_cast<int>(pbs.size());
+    const int nv = n + nb + np + 1, iE = nv - 1;
+    const double inf = kHighsInf;
+
+    HighsLp lp;
+    lp.num_col_ = nv;
+    lp.col_cost_.assign(nv, 0.0);
+    lp.col_lower_.assign(nv, 0.0);
+    lp.col_upper_.assign(nv, inf);
+    for (int e = 0; e < nb; ++e) lp.col_cost_[n + e] = bbs[e].w;
+    for (int e = 0; e < np; ++e) lp.col_cost_[n + nb + e] = pbs[e].w;
+    lp.col_cost_[iE] = lam;
+    lp.col_upper_[iE] = E0;
+
+    HighsSparseMatrix& A = lp.a_matrix_;
+    A.format_ = MatrixFormat::kRowwise;
+    A.start_.assign(1, 0);
+    auto row = [&](std::initializer_list<std::pair<int, double>> ent, double lo, double hi) {
+        for (const auto& [v, cf] : ent) {
+            A.index_.push_back(v);
+            A.value_.push_back(cf);
+        }
+        A.start_.push_back(static_cast<HighsInt>(A.index_.size()));
+        lp.row_lower_.push_back(lo);
+        lp.row_upper_.push_back(hi);
+    };
+    auto le = [&](std::initializer_list<std::pair<int, double>> ent, double b) { row(ent, -inf, b); };
+    auto eq = [&](std::initializer_list<std::pair<int, double>> ent, double b) { row(ent, b, b); };
+
+    // |center_i - center_j| <= t_e ; |center_j - pin| <= t_e
+    for (int e = 0; e < nb; ++e) {
+        const int i = bbs[e].i, j = bbs[e].j, t = n + e;
+        const double d = (size[i] - size[j]) / 2;
+        le({{i, 1}, {j, -1}, {t, -1}}, -d);
+        le({{i, -1}, {j, 1}, {t, -1}}, d);
+    }
+    for (int e = 0; e < np; ++e) {
+        const int j = pbs[e].j, t = n + nb + e;
+        const double c = pbs[e].c - size[j] / 2;
+        le({{j, 1}, {t, -1}}, c);
+        le({{j, -1}, {t, -1}}, -c);
+    }
+    // Kept order along this axis: u before v means x_v >= x_u + size_u. Sizes are positive, so
+    // a path u -> k -> v implies u -> v: keep only the transitive reduction (same feasible set).
+    // Edges go to strictly larger x0, so x0 order is a topological order.
+    {
+        std::vector<std::vector<int>> succ(n);
+        for (const PairAxis& pa : axes) {
+            if (pa.axis != axis) continue;
+            const int i = pa.i, j = pa.j;
+            if (x0[i] + size[i] <= x0[j] + kTouch) succ[i].push_back(j);
+            else if (x0[j] + size[j] <= x0[i] + kTouch) succ[j].push_back(i);
+        }
+        std::vector<int> order(n);
+        std::iota(order.begin(), order.end(), 0);
+        std::sort(order.begin(), order.end(),
+                  [&](int a, int b) { return x0[a] != x0[b] ? x0[a] < x0[b] : a < b; });
+        std::vector<int> rank(n);
+        for (int r = 0; r < n; ++r) rank[order[r]] = r;
+        const int words = (n + 63) / 64;
+        std::vector<std::vector<uint64_t>> reach(n, std::vector<uint64_t>(words, 0));
+        auto has = [&](const std::vector<uint64_t>& b, int v) { return (b[v >> 6] >> (v & 63)) & 1; };
+        for (int r = n - 1; r >= 0; --r) {
+            const int u = order[r];
+            std::sort(succ[u].begin(), succ[u].end(), [&](int a, int b) { return rank[a] < rank[b]; });
+            for (int v : succ[u]) {
+                if (has(reach[u], v)) continue;  // implied through an earlier successor
+                le({{u, 1}, {v, -1}}, -size[u]);
+                reach[u][v >> 6] |= uint64_t{1} << (v & 63);
+                for (int w = 0; w < words; ++w) reach[u][w] |= reach[v][w];
+            }
+        }
+    }
+    // Cluster spanning-tree contacts.
+    for (const ClusterEdge& e : tree) {
+        if (e.axis == axis) {
+            if (x0[e.i] + size[e.i] == x0[e.j]) eq({{e.j, 1}, {e.i, -1}}, size[e.i]);
+            else eq({{e.i, 1}, {e.j, -1}}, size[e.j]);
+        } else {
+            const double dlt = std::max(kGrid, 0.5 * e.shared);
+            le({{e.j, 1}, {e.i, -1}}, size[e.i] - dlt);
+            le({{e.i, 1}, {e.j, -1}}, size[e.j] - dlt);
+        }
+    }
+    // Bounding box, preplaced, edge contacts that hold now.
+    for (int i = 0; i < n; ++i) {
+        le({{i, 1}, {iE, -1}}, -size[i]);
+        const int code = p.blocks[i].boundary;
+        if (p.blocks[i].preplaced) {
+            lp.col_lower_[i] = lp.col_upper_[i] = x0[i];
+        } else if ((code & lo_bit) && x0[i] == 0) {
+            lp.col_upper_[i] = 0;
+        }
+        if ((code & hi_bit) && x0[i] + size[i] == E0) eq({{i, 1}, {iE, -1}}, -size[i]);
+    }
+    lp.num_row_ = static_cast<HighsInt>(lp.row_lower_.size());
+
+    Highs h;
+    h.setOptionValue("output_flag", false);
+    h.setOptionValue("threads", 1);
+    h.setOptionValue("solver", "simplex");
+    h.setOptionValue("simplex_strategy", 4);  // primal: the warm-start basis is primal feasible
+    if (h.passModel(std::move(lp)) != HighsStatus::kOk) return false;
+    {  // Warm start: crossover from the coordinate-descent point (feasible, near optimal)
+        // gives a starting basis; ~4x faster than a cold solve, same optimum.
+        Placement Q = P;
+        if (solve_axis(p, Q, axis, lam, axes, tree)) {
+            HighsSolution ws;
+            ws.col_value.assign(nv, 0.0);
+            double E = 0;
+            for (int i = 0; i < n; ++i) {
+                ws.col_value[i] = axis == 'x' ? Q[i].x : Q[i].y;
+                E = std::max(E, ws.col_value[i] + size[i]);
+            }
+            for (int e = 0; e < nb; ++e)
+                ws.col_value[n + e] = std::fabs(ws.col_value[bbs[e].i] + size[bbs[e].i] / 2 -
+                                                ws.col_value[bbs[e].j] - size[bbs[e].j] / 2);
+            for (int e = 0; e < np; ++e)
+                ws.col_value[n + nb + e] = std::fabs(ws.col_value[pbs[e].j] + size[pbs[e].j] / 2 - pbs[e].c);
+            ws.col_value[iE] = E;
+            ws.value_valid = true;
+            h.crossover(ws);
+        }
+    }
+    if (h.run() != HighsStatus::kOk || h.getModelStatus() != HighsModelStatus::kOptimal) return false;
+    const std::vector<double>& xs = h.getSolution().col_value;
+
+    // Vertex = sums of 2^-11 constants: snap free coordinates (rounding is monotone and
+    // shift-invariant by grid multiples, so orders and abutments survive). Preplaced exact.
+    for (int i = 0; i < n; ++i) {
+        if (p.blocks[i].preplaced) continue;
+        double v = snap11(xs[i]);
+        if (v <= 0) v = 0;  // also turns -0.0 into 0
+        if (axis == 'x') P[i].x = v;
+        else P[i].y = v;
+    }
+    double E = 0;
+    for (int i = 0; i < n; ++i) E = std::max(E, (axis == 'x' ? P[i].x : P[i].y) + size[i]);
+    return E <= E0 + 2 * kSnap;
+}
+
 }  // namespace
 
 Placement lp_compact(const Problem& p, const Placement& pl, const LPCompactOptions& opt) {
@@ -387,8 +574,9 @@ Placement lp_compact(const Problem& p, const Placement& pl, const LPCompactOptio
         H0 = std::max(H0, r.y2());
     }
     Placement trial = cur;
-    if (!solve_axis(p, trial, 'x', opt.area_weight * Hb * H0 / Ab, axes, tree)) return pl;
-    if (!solve_axis(p, trial, 'y', opt.area_weight * Hb * W0 / Ab, axes, tree)) return pl;
+    const auto solve = opt.exact ? solve_axis_exact : solve_axis;
+    if (!solve(p, trial, 'x', opt.area_weight * Hb * H0 / Ab, axes, tree)) return pl;
+    if (!solve(p, trial, 'y', opt.area_weight * Hb * W0 / Ab, axes, tree)) return pl;
     return trial;
 }
 

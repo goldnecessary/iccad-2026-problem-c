@@ -182,13 +182,15 @@ PYBIND11_MODULE(fpcore, m) {
         .def_readwrite("compact", &fp::SolveOptions::compact)
         .def_readwrite("net_aware_moves", &fp::SolveOptions::net_aware_moves)
         .def_readwrite("net_aware_prob", &fp::SolveOptions::net_aware_prob)
-        .def_readwrite("lp_compact", &fp::SolveOptions::lp_compact);
+        .def_readwrite("lp_compact", &fp::SolveOptions::lp_compact)
+        .def_readwrite("lp_exact", &fp::SolveOptions::lp_exact);
 
     m.def(
         "lp_compact",
-        [](const fp::Problem& p, DArr pos, double area_weight) {
+        [](const fp::Problem& p, DArr pos, double area_weight, bool exact) {
             fp::LPCompactOptions lo;
             lo.area_weight = area_weight;
+            lo.exact = exact;
             const fp::Placement inn = to_placement(pos, p.n());  // numpy access needs the GIL
             fp::Placement pl;
             {
@@ -197,7 +199,7 @@ PYBIND11_MODULE(fpcore, m) {
             }
             return to_array(pl);
         },
-        py::arg("problem"), py::arg("positions"), py::arg("area_weight") = 1.0,
+        py::arg("problem"), py::arg("positions"), py::arg("area_weight") = 1.0, py::arg("exact") = false,
         "Wirelength LP compaction with fixed relative order (2^-11 snap).");
 
     m.def(

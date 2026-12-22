@@ -4,7 +4,7 @@
 #include "feasibility.hpp"
 #include "lp_compact.hpp"
 #include "metrics.hpp"
-#include "shapes.hpp"
+#include "shape_model.hpp"
 #include "shelf_packer.hpp"
 #include "solver.hpp"
 
@@ -26,6 +26,7 @@ void post_lp_compact(const Problem& p, const SolveOptions& opt, SAResult& res) {
     if (!opt.lp_compact) return;
     LPCompactOptions lo;
     lo.area_weight = opt.area_weight;
+    lo.exact = opt.lp_exact;
     const Placement c = lp_compact(p, res.placement, lo);
     if (!check_feasibility(p, c).ok()) return;
     const Baseline b = estimate_baseline(p, hpwl(p, res.placement).total());
@@ -60,7 +61,11 @@ SAResult solve_detailed(const Problem& p, const SolveOptions& opt) {
             return r2;
         }
     }
-    const auto shapes = initial_shapes(p);
+    // Grid shapes (soft: square, snapped like SA's; MIB shared; fixed as given) keep the
+    // fallback on the 2^-10 grid too.
+    const ShapeModel sm(p);
+    std::vector<Shape> shapes(p.n());
+    for (int i = 0; i < p.n(); ++i) shapes[i] = sm.shape(i);
     res.placement = shelf_pack(p, shapes);
     res.tree_of.assign(p.n(), -1);
     if (!check_feasibility(p, res.placement).ok()) res.placement = stack_fallback(p, shapes);

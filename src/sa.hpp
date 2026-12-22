@@ -69,6 +69,9 @@ struct SAOptions {
     double net_aware_prob = 0.35;  // fraction of move() attempts that bias the host
     // T4: after SA (+ existing compaction), wirelength LP with fixed relative order.
     bool lp_compact = false;
+    // T4b: solve lp_compact's two LPs exactly with HiGHS (dual simplex, vertex) instead of
+    // coordinate descent. Only used when lp_compact is on. Default off.
+    bool lp_exact = false;
 };
 
 struct PhaseLog {
