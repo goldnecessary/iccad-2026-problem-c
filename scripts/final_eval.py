@@ -18,6 +18,7 @@ import json
 import math
 import os
 import platform
+import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -112,6 +113,26 @@ def mean_se(xs):
     return m, sd / math.sqrt(len(xs))
 
 
+def git_state():
+    """Commit and cleanliness of the tracked tree (untracked files ignored)."""
+    try:
+        rev = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
+                             text=True, check=True).stdout.strip()
+        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT,
+                               capture_output=True, text=True, check=True).stdout.strip() != ""
+        return rev + ("-dirty" if dirty else "")
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+
+
+def record(fname):
+    """Note which commit / machine produced a raw result file (OUT/provenance.json)."""
+    f = OUT / "provenance.json"
+    prov = json.loads(f.read_text()) if f.exists() else {}
+    prov[fname] = dict(commit=git_state(), machine=platform.node(), time=time.strftime("%Y-%m-%d %H:%M"))
+    f.write_text(json.dumps(prov, indent=1, sort_keys=True))
+
+
 def report(configs, seeds):
     lines = []
     p = lines.append
@@ -119,6 +140,13 @@ def report(configs, seeds):
     p(f"Machine: `{platform.node()}`, {platform.processor() or platform.machine()}, "
       f"{os.cpu_count()} logical CPUs. Generated {time.strftime('%Y-%m-%d %H:%M')} by "
       "`scripts/final_eval.py`. RF = 1, 400 moves/block, official `evaluate_solution`.\n")
+    prov_f = OUT / "provenance.json"
+    prov = json.loads(prov_f.read_text()) if prov_f.exists() else {}
+    used = [f"{n}_s{s}.json" for n in configs for s in seeds] + [f"{n}_serial.json" for n in configs]
+    commits = sorted({prov[u]["commit"] for u in used if u in prov})
+    missing = [u for u in used if (OUT / u).exists() and u not in prov]
+    p(f"Code: commit {', '.join(f'`{c}`' for c in commits) or 'unknown'}"
+      + (f" (no provenance for {len(missing)} files)" if missing else "") + ".\n")
     loaded = {}
     for name in configs:
         per = {}
@@ -226,6 +254,7 @@ def main():
         t = time.perf_counter()
         rows = run(name, s, args.threads)
         f.write_text(json.dumps(rows))
+        record(f.name)
         sm = summarize(rows)
         print(f"[{k}/{len(jobs)}] {name} seed {s}: score {sm['score']:.4f} "
               f"({time.perf_counter() - t:.0f} s wall)"
@@ -239,6 +268,7 @@ def main():
             t = time.perf_counter()
             rows = run(name, 0, 1, serial=True)
             f.write_text(json.dumps(rows))
+            record(f.name)
             print(f"[serial] {name}: {sum(r['t'] for r in rows):.1f} s solver time "
                   f"({time.perf_counter() - t:.0f} s wall)", flush=True)
     report(configs, seeds)
