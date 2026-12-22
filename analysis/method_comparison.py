@@ -17,9 +17,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "analysis" / "data" / "method_comparison"
 CONFIGS = {
-    "M5": dict(gp_init=0, reheat_on_fail=0.05, grow_mode=0, gp_edge_fill=0, gp_edge_obs=0, compact=0),
-    "M6": dict(compact=0),
-    "M7a": dict(),
+    # LP options explicit: LPX (exact LP compaction) became the default on 2026-12-22.
+    "M5": dict(gp_init=0, reheat_on_fail=0.05, grow_mode=0, gp_edge_fill=0, gp_edge_obs=0, compact=0,
+               lp_compact=0, lp_exact=0),
+    "M6": dict(compact=0, lp_compact=0, lp_exact=0),
+    "M7a": dict(lp_compact=0, lp_exact=0),
+    "LPX": dict(lp_compact=1, lp_exact=1),
 }
 SEEDS = (0, 1)
 

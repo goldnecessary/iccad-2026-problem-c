@@ -29,14 +29,16 @@ Full history (every milestone, experiment and number): `docs/DEVELOPMENT_LOG.md`
   priced at ~4/N_soft each in the SA cost.
 - Flow: shapes + items + requirements → start outline (1.15 × block area) → GP seed (WA
   wirelength) → insertion into the two trees → SA with a 14-phase outline loop → compaction
-  → fallbacks (always feasible).
+  → exact LP compaction (HiGHS) → fallbacks (always feasible).
 - SA cost = HPWL / H_ref + area / (Σa / 0.97) + overflow penalty + priced violations.
 
 ## Conventions and gotchas (read before changing code)
 - Child roles: **left child = placed to the right of the parent, right child = on top**
   (original B\*-tree), everywhere. Column nodes (root's right-chain) sit at x = 0.
-- All coordinates and dimensions are multiples of **2^-10** so abutment stays bit-exact
-  (the evaluator's grouping check has no tolerance). Never build with `-ffast-math`.
+- All dimensions and all SA / compaction coordinates are multiples of **2^-10** so abutment
+  stays bit-exact (the evaluator's grouping check has no tolerance). The final LP compaction
+  (default on) moves positions to the half grid **2^-11** (still dyadic; snapping it to 2^-10
+  breaks abutments, see `docs/LPCOMP.md`). Never build with `-ffast-math`.
 - Overlap / boundary comparisons use eps 1e-6; grouping connectivity uses NO eps.
 - `fp::solve` must always return a placement that passes `check_feasibility`.
 - Evaluator entry class must be named `MyOptimizer` (`issubclass` fails under `__main__`).
@@ -74,7 +76,7 @@ pass (check the exit code). Mark a task done here with its measured result.
 
 Done: merge `gp-init` into `main` (2026-12-05: tests pass, 100/100 feasible, no fallbacks).
 
-Done: **T4** (2026-12-22, on `freeze`; options `lp_compact=1, lp_exact=1`, still default off): exact
+Done: **T4** (2026-12-22, on `freeze`; options `lp_compact=1, lp_exact=1`, **default on** since 2026-12-22): exact
 LP with HiGHS (warm-started from the coordinate-descent solver; see `src/lp_compact.cpp`).
 8 seeds, eda38: top-24 1.3805 vs M7a 1.3978 (−0.017, WIN), vs coordinate-descent LP −0.0052 ± 0.0007
 (better on all 8 seeds); all 100 cases 1.3776; LP step median 31 ms per large case, total

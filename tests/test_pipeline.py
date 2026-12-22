@@ -68,8 +68,12 @@ def test_validation_set_agrees_with_evaluator():
         pos = opt.solve(c["k"], c["area"], c["b2b"], c["p2b"], c["pins"], c["cons"], c["target"])
         assert fpcore.check_feasibility(prob, np.array(pos))["ok"], f"case {c['id']}"
         assert official(c, pos).is_feasible, f"case {c['id']}: evaluator says infeasible"
-        scaled = np.array(pos) * 1024  # every coordinate on the 2^-10 grid (exact abutment)
-        assert np.array_equal(scaled, np.round(scaled)), f"case {c['id']}: off-grid output"
+        # Sizes on the 2^-10 grid; positions on 2^-11 (the default LP compaction's half grid,
+        # docs/LPCOMP.md 2.4). Both dyadic, so abutment stays bit-exact.
+        sizes = np.array(pos)[:, 2:] * 1024
+        assert np.array_equal(sizes, np.round(sizes)), f"case {c['id']}: off-grid size"
+        xy = np.array(pos)[:, :2] * 2048
+        assert np.array_equal(xy, np.round(xy)), f"case {c['id']}: off-grid position"
         # (connectivity of plain islands is checked in test_islands_connected)
 
 
@@ -89,8 +93,8 @@ def test_islands_connected():
 
 
 def test_lp_compact():
-    """T4: lp_compact stays feasible, snaps to 2^-11, and keeps non-preplaced clusters connected."""
-    opt = mo.MyOptimizer(lp_compact=True, moves_per_block=200)  # 50 can hit the fallback (case 70)
+    """T4 (coordinate descent): stays feasible, snaps to 2^-11, keeps non-preplaced clusters connected."""
+    opt = mo.MyOptimizer(lp_compact=True, lp_exact=False, moves_per_block=200)  # 50 can hit the fallback (case 70)
     for c in load_cases()[::7]:
         pos = np.array(opt.solve(c["k"], c["area"], c["b2b"], c["p2b"], c["pins"], c["cons"], c["target"]))
         prob = problem_of(c)

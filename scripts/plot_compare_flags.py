@@ -2,9 +2,9 @@
 """Plot T2/T4 flag effectiveness vs the FloorSet reference layout.
 
 For each case, runs three configs with the same seed / moves_per_block:
-  base          — default flags (lp_compact / net_aware OFF)
-  lp            — --lp-compact only
-  both          — --lp-compact --net-aware
+  base          — lp_compact / net_aware OFF
+  lp            — coordinate-descent LP compaction only
+  both          — coordinate-descent LP compaction + net-aware moves
 
 Writes one multi-panel PNG per case under plots/:
   plots/case{N}_compare.png   panels [reference | base | lp | both]
@@ -39,9 +39,9 @@ from fpdev import load_cases, mo, official, problem_of  # noqa: E402
 Rect = Tuple[float, float, float, float]
 
 CONFIGS = (
-    ("base", dict()),
-    ("lp", dict(lp_compact=True)),
-    ("both", dict(lp_compact=True, net_aware_moves=True)),
+    ("base", dict(lp_compact=False, lp_exact=False)),
+    ("lp", dict(lp_compact=True, lp_exact=False)),
+    ("both", dict(lp_compact=True, lp_exact=False, net_aware_moves=True)),
 )
 
 

@@ -64,8 +64,10 @@ def main():
     ap.add_argument("--gp-t-start", type=float, default=0.003)
     ap.add_argument("--net-aware", action="store_true", help="T2: bias reinsert toward net/GP neighbors")
     ap.add_argument("--net-aware-prob", type=float, default=0.35)
-    ap.add_argument("--lp-compact", action="store_true", help="T4: wirelength LP after SA compaction")
-    ap.add_argument("--lp-exact", action="store_true", help="T4: solve the LP exactly (HiGHS)")
+    ap.add_argument("--lp-compact", action=argparse.BooleanOptionalAction, default=True,
+                    help="T4: wirelength LP after SA compaction (default on)")
+    ap.add_argument("--lp-exact", action=argparse.BooleanOptionalAction, default=True,
+                    help="T4: solve the LP exactly with HiGHS (default on)")
     ap.add_argument("--no-compact", action="store_true", help="disable constraint-graph compaction")
     ap.add_argument("--threads", type=int, default=os.cpu_count())
     ap.add_argument("--label", default="run")

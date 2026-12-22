@@ -29,22 +29,24 @@ REPORT = ROOT / "analysis" / "FINAL_EVAL.md"
 
 # Option sets (fpcore.SolveOptions fields). M5 / M6 / M7a as in analysis/method_comparison.py.
 CONFIGS = {
-    "M5": dict(gp_init=0, reheat_on_fail=0.05, grow_mode=0, gp_edge_fill=0, gp_edge_obs=0, compact=0),
-    "M6": dict(compact=0),
-    "M7a": dict(),
-    "LP": dict(lp_compact=1),
-    "NET": dict(net_aware_moves=1),
-    "BOTH": dict(lp_compact=1, net_aware_moves=1),
+# Every config sets the LP options explicitly: LPX became the default on 2026-12-22.
+    "M5": dict(gp_init=0, reheat_on_fail=0.05, grow_mode=0, gp_edge_fill=0, gp_edge_obs=0, compact=0,
+               lp_compact=0, lp_exact=0),
+    "M6": dict(compact=0, lp_compact=0, lp_exact=0),
+    "M7a": dict(lp_compact=0, lp_exact=0),
+    "LP": dict(lp_compact=1, lp_exact=0),
+    "NET": dict(net_aware_moves=1, lp_compact=0, lp_exact=0),
+    "BOTH": dict(lp_compact=1, lp_exact=0, net_aware_moves=1),
     "LPX": dict(lp_compact=1, lp_exact=1),
 }
 DESCRIPTION = {
     "M5": "trees + constraints (random start)",
     "M6": "+ GP seed, gentler outline loop",
-    "M7a": "+ compaction (current main default)",
+    "M7a": "+ compaction",
     "LP": "M7a + LP compaction (T4)",
     "NET": "M7a + net-aware moves (T2)",
     "BOTH": "M7a + LP compaction + net-aware moves",
-    "LPX": "M7a + exact LP compaction (T4, HiGHS)",
+    "LPX": "M7a + exact LP compaction (T4, HiGHS; default)",
 }
 
 
