@@ -21,6 +21,8 @@ Runtime = cases solved one at a time, summed. Full tables:
 | M7a | constraint-graph compaction | 1.395 | 43.4 s |
 | **final** | **exact LP compaction (HiGHS)** | **1.378** | **44.9 s** |
 
+![Score and runtime per configuration](analysis/figures/final_scores.png)
+
 100 / 100 cases feasible on every seed. The remaining cost is wirelength (HPWL gap 0.41) and
 area (gap 0.22); soft-constraint violations cost only ×1.05. For scale: the contest's top 3
 correspond to ≤ 1.07–1.08 at 25–31 s (from the organizers' published scores; see
@@ -52,7 +54,7 @@ fallbacks                 single tree → shelf packer → stack: always a legal
 | `scripts/` | `run_parallel.py` (multithreaded runner, official scoring), `final_eval.py` (the final 8-seed evaluation), `viz.py` (floorplan viewer), `evaluate.sh`, `summarize_results.py` |
 | `tests/` | Pipeline tests; metric parity with the official evaluator |
 | `docs/` | How it works, per-stage design notes, development log (below) |
-| `analysis/` | Validation-set statistics, the clamp-rule experiment, final evaluation results |
+| `analysis/` | Validation-set statistics, the clamp-rule experiment, final evaluation results and figures (`plot_final_eval.py` → `analysis/figures/`) |
 | `FloorSet/` | Official repo (git submodule, unmodified): evaluator, data loaders, spec PDF |
 | `baselines.json` | Per-case reference HPWL / bbox area (from the evaluator's `--baseline`) |
 
@@ -111,6 +113,7 @@ scripts/evaluate.sh                    # extra args are passed on, e.g. --test-i
 # Final evaluation: 7 configurations × 8 seeds × 100 cases + serial runtime passes (long);
 # --report only rebuilds analysis/FINAL_EVAL.md from the saved runs
 .venv/bin/python scripts/final_eval.py --report
+.venv/bin/python analysis/plot_final_eval.py   # figures of the saved runs -> analysis/figures/
 ```
 
 Every solver behavior is a `SolveOptions` field (`src/sa.hpp`; the same names in

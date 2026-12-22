@@ -224,9 +224,24 @@ with the first two ≥ 1, so score / 0.7 is an upper bound on their RF = 1 score
 published scores were used, nothing about any team's method. Different machine and test set,
 so the comparison is rough.
 
+![Score and runtime per configuration](../analysis/figures/final_scores.png)
+
 Where our remaining cost comes from: **wirelength and area, not violations.** HPWL gap 0.41,
 area gap 0.22 (our bounding box is ~22% larger than the reference's); violations only cost
 ×1.05. Every case is feasible on every seed; the fallback was used once (M5, seed 1, case 91).
+
+![HPWL gap, area gap and violations per configuration](../analysis/figures/final_breakdown.png)
+
+The gain is largest on the big cases, which decide the score. The figure below shows every
+validation case as the mean of 8 seeds:
+
+![Per-case cost by case size, M5 vs final](../analysis/figures/final_by_size.png)
+
+LP compaction, paired by seed: each step improves every one of the 8 seeds.
+
+![LP compaction paired by seed, 24 largest cases](../analysis/figures/final_lp_paired.png)
+
+Figures: `.venv/bin/python analysis/plot_final_eval.py` (reads `analysis/data/final_eval/`).
 
 ## 6. How to run and measure
 
