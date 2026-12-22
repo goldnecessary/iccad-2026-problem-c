@@ -5,3 +5,4 @@ build/
 *_results.json
 *_solutions.json
 results/
+plots/

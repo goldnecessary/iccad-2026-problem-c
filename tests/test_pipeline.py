@@ -88,5 +88,23 @@ def test_islands_connected():
                 assert comps == 1, f"case {c['id']}: cluster {g} split into {comps}"
 
 
+def test_lp_compact():
+    """T4: lp_compact stays feasible, snaps to 2^-11, and keeps non-preplaced clusters connected."""
+    opt = mo.MyOptimizer(lp_compact=True, moves_per_block=50)
+    for c in load_cases()[::7]:
+        pos = np.array(opt.solve(c["k"], c["area"], c["b2b"], c["p2b"], c["pins"], c["cons"], c["target"]))
+        prob = problem_of(c)
+        assert fpcore.check_feasibility(prob, pos)["ok"], f"case {c['id']}: infeasible after LP"
+        scaled = pos * 2048  # 2^-11 grid
+        assert np.allclose(scaled, np.round(scaled), atol=1e-6), f"case {c['id']}: off 2^-11"
+        k = c["k"]
+        cons = c["cons"][:k].numpy().astype(int)
+        for g in set(cons[:, 3][cons[:, 3] > 0]):
+            mem = np.where(cons[:, 3] == g)[0]
+            if len(mem) > 1 and not cons[mem, 1].any():
+                comps = fpcore.group_components(np.ascontiguousarray(pos[mem]))
+                assert comps == 1, f"case {c['id']}: cluster {g} split into {comps}"
+
+
 if __name__ == "__main__":
     run([v for k, v in sorted(globals().items()) if k.startswith("test_")])
