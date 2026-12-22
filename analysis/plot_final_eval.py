@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Figures of the final evaluation (analysis/data/final_eval, see analysis/FINAL_EVAL.md).
+"""Figures of the final evaluation (analysis/data/final_eval, see analysis/FINAL_EVAL.md)
+and of the representation ablation (analysis/data/ablation, see analysis/ABLATION.md).
 
-    .venv/bin/python analysis/plot_final_eval.py      # -> analysis/figures/final_*.png
+    .venv/bin/python analysis/plot_final_eval.py      # -> analysis/figures/final_*.png, ablation.png
 
 Scores use the same aggregation as scripts/final_eval.py (official per-case cost, contest
 weights exp(n/12)), so every number here matches the report.
@@ -26,6 +27,9 @@ SEEDS = range(8)
 MAIN = [("M5", "M5: trees + constraints"), ("M6", "M6: + GP seed"), ("M7a", "M7a: + compaction"),
         ("LP", "+ LP (coordinate descent)"), ("LPX", "Final: + exact LP (HiGHS)")]
 OTHER = [("NET", "M7a + net-aware moves"), ("BOTH", "LP + net-aware moves")]
+ABL_DATA = ROOT / "analysis" / "data" / "ablation"  # scripts/ablation.py (another machine)
+ABLATION = [("FINAL", "Final solver"), ("NO_ISL", "No islands"), ("NO_BND", "No boundary chains"),
+            ("ONE_TREE", "One tree (no RT tree)"), ("PLAIN", "Plain B*-tree")]
 
 BLUE, ORANGE, GRAY = "#257de0", "#f47230", "#9a9a9a"
 INK, INK2, GRID = "#191919", "#666666", "#e6e6e6"
@@ -34,8 +38,8 @@ plt.rcParams.update({"font.size": 11, "axes.edgecolor": INK2, "axes.labelcolor":
                      "axes.titlesize": 12, "axes.titlelocation": "left"})
 
 
-def load(name):
-    return {s: json.loads((DATA / f"{name}_s{s}.json").read_text()) for s in SEEDS}
+def load(name, data=DATA):
+    return {s: json.loads((data / f"{name}_s{s}.json").read_text()) for s in SEEDS}
 
 
 def style(ax, grid_axis="x"):
@@ -156,6 +160,36 @@ def fig_lp_paired(runs, out=None):
     save(fig, "final_lp_paired.png", out)
 
 
+def fig_ablation(out=None):
+    """Representation ablation: score, quality and violation factor per configuration, 100 cases."""
+    fig, axes = plt.subplots(1, 3, figsize=(11 * SCALE, 3.6 * SCALE), sharey=True,
+                             gridspec_kw=dict(width_ratios=[2, 1, 1], wspace=0.1))
+    panels = [("score", "Score (lower is better)", "{:.2f}"),
+              ("quality", "Quality (HPWL + area)", "{:.2f}"),
+              ("viol", "Violation factor", "×{:.2f}")]
+    for y, (name, label) in enumerate(ABLATION):
+        sums = [summarize(r) for r in load(name, ABL_DATA).values()]
+        color = ORANGE if name == "FINAL" else BLUE
+        for ax, (key, _, fmt) in zip(axes, panels):
+            vals = [x[key] for x in sums]
+            m, se = mean_se(vals)
+            ax.scatter(vals, [y] * len(vals), s=16, color=color, alpha=0.35, lw=0, zorder=1)
+            ax.plot(m, y, "o", ms=8, color=color, mec="white", mew=1.5, zorder=6)
+            ax.text(m, y - 0.34, fmt.format(m), ha="center", va="center", fontsize=9.5, color=INK)
+    for ax, (_, title, _) in zip(axes, panels):
+        style(ax)
+        ax.set_title(title, fontsize=11)
+        ax.set_ylim(len(ABLATION) - 0.5, -0.8)
+    axes[0].set_yticks(range(len(ABLATION)), [lbl for _, lbl in ABLATION])
+    axes[0].set_xlim(1.0, 3.9)
+    axes[1].set_xlim(1.1, 1.45)
+    axes[2].set_xlim(0.85, 3.1)
+    fig.text(0.5, -0.04, "All 100 cases; dots = 8 seeds, marker = mean. Each row removes parts of "
+             "the representation from the final solver; removed parts become penalties.",
+             ha="center", fontsize=9, color=INK2)
+    save(fig, "ablation.png", out)
+
+
 def main():
     FIG.mkdir(exist_ok=True)
     runs = {n: load(n) for n, _ in MAIN + OTHER}
@@ -163,6 +197,7 @@ def main():
     fig_breakdown(runs)
     fig_by_size(runs)
     fig_lp_paired(runs)
+    fig_ablation()
 
 
 if __name__ == "__main__":

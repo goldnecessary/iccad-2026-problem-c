@@ -77,6 +77,10 @@ All 100 cases, 400 moves/block, RF = 1, 8 seeds, serial runtime of 100 cases:
 Top-24: final 1.3805 vs M7a 1.3978. HPWL gap 0.41, area gap 0.22, violations ×1.05. Contest
 top-3 equivalent ≤ 1.07–1.08 at 25–31 s. 100/100 feasible on every seed.
 
+Ablation of the representation (`scripts/ablation.py`, `analysis/ABLATION.md`; laptop, 8 seeds,
+100 cases): final 1.370, no islands 1.756, no boundary chains 2.086, one tree 2.626, plain
+B\*-tree 3.469 (violations ×1.04 → ×2.80). Without islands grouping is ignored, not priced.
+
 ## Tasks (all closed)
 - **T4 LP compaction: done, default on** (`lp_compact=1, lp_exact=1`; `docs/LP_COMPACTION.md`).
 - **T2 net-aware moves: not adopted** (`net_aware_moves`, default off): −0.003 vs M7a over 8
@@ -98,6 +102,7 @@ merge only when both test files pass (check the exit code).
 - `docs/DEVELOPMENT_LOG.md` — milestones M1–M7a, then T2 / T4 / final evaluation / cleanup.
 - `analysis/FINDINGS.md` — validation-set statistics and what they imply.
 - `analysis/FINAL_EVAL.md` — final tables (raw rows + provenance in `analysis/data/final_eval/`).
+- `analysis/ABLATION.md` — representation ablation (raw rows in `analysis/data/ablation/`).
 
 ## References
 - Chang et al., "B\*-trees," DAC 2000. Chen & Chang, "Modern Floorplanning Based on B\*-Tree

@@ -614,6 +614,13 @@ all 100 cases, 400 moves/block, RF = 1, serial runtime of 100 cases):
 All runs feasible; one fallback (M5, seed 1, case 91). Final: HPWL gap 0.406, area gap 0.220,
 violation factor ×1.048.
 
+**Ablation of the representation (2026-12-22, `scripts/ablation.py` → `analysis/ABLATION.md`;
+laptop, 8 seeds, all 100 cases, commit 7f7bd67).** Parts removed from the final solver:
+final 1.370, no islands (`use_islands=0`, grouping ignored) 1.756, no boundary chains
+(`enforce_boundary=0`, boundary only priced) 2.086, one tree (`mode=0`) 2.626, plain B\*-tree
+(`mode=0, use_islands=0`) 3.469. Violation factor ×1.04 → ×1.47 / ×1.48 / ×1.95 / ×2.80; every
+ablated configuration is worse on all 100 cases. Price: area gap 0.226 vs 0.106 without islands.
+
 **Cleanup (2026-12-22).** Unused experiment options, scripts, data and figures were removed
 (list at the top of this file). Checked on M5 / M7a / LPX / NET × seeds 0–1 × 100 cases:
 every per-case cost, HPWL, area and violation value is identical before and after, and both

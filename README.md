@@ -28,6 +28,21 @@ area (gap 0.22); soft-constraint violations cost only ×1.05. For scale: the con
 correspond to ≤ 1.07–1.08 at 25–31 s (from the organizers' published scores; see
 `docs/HOW_IT_WORKS.md` section 5).
 
+**Ablation of the representation** ([`analysis/ABLATION.md`](analysis/ABLATION.md); another
+machine, so compare rows only with each other). Removing parts of the representation from the
+final solver, 8 seeds, all 100 cases:
+
+| configuration | score | violation factor |
+|---|---|---|
+| **final solver** | **1.370** | **×1.04** |
+| no islands (grouping ignored) | 1.756 | ×1.47 |
+| no boundary chains (boundary only priced) | 2.086 | ×1.48 |
+| one tree (no right-top tree) | 2.626 | ×1.95 |
+| plain B\*-tree (all of the above) | 3.469 | ×2.80 |
+
+Every ablated configuration is worse on every case; the price of the representation is a
+harder packing (area gap 0.23 vs 0.08–0.11 without islands).
+
 ## How it works (one screen)
 
 ```
@@ -54,7 +69,7 @@ fallbacks                 single tree → shelf packer → stack: always a legal
 | `scripts/` | `run_parallel.py` (multithreaded runner, official scoring), `final_eval.py` (the final 8-seed evaluation), `viz.py` (floorplan viewer), `evaluate.sh`, `summarize_results.py` |
 | `tests/` | Pipeline tests; metric parity with the official evaluator |
 | `docs/` | How it works, per-stage design notes, development log (below) |
-| `analysis/` | Validation-set statistics, the clamp-rule experiment, final evaluation results and figures (`plot_final_eval.py` → `analysis/figures/`) |
+| `analysis/` | Validation-set statistics, the clamp-rule experiment, final evaluation and ablation results and figures (`plot_final_eval.py` → `analysis/figures/`) |
 | `FloorSet/` | Official repo (git submodule, unmodified): evaluator, data loaders, spec PDF |
 | `baselines.json` | Per-case reference HPWL / bbox area (from the evaluator's `--baseline`) |
 
@@ -69,6 +84,7 @@ fallbacks                 single tree → shelf packer → stack: always a legal
 | [`docs/DEVELOPMENT_LOG.md`](docs/DEVELOPMENT_LOG.md) | Every milestone and experiment, in order |
 | [`analysis/FINDINGS.md`](analysis/FINDINGS.md) | Validation-set statistics and what they imply for the design |
 | [`analysis/FINAL_EVAL.md`](analysis/FINAL_EVAL.md) | Final evaluation: all configurations × 8 seeds × 100 cases |
+| [`analysis/ABLATION.md`](analysis/ABLATION.md) | Ablation of the representation (islands, boundary chains, second tree) |
 | [`CLAUDE.md`](CLAUDE.md) | Project rules, conventions and gotchas for contributors |
 
 ## Setup
@@ -113,6 +129,7 @@ scripts/evaluate.sh                    # extra args are passed on, e.g. --test-i
 # Final evaluation: 7 configurations × 8 seeds × 100 cases + serial runtime passes (long);
 # --report only rebuilds analysis/FINAL_EVAL.md from the saved runs
 .venv/bin/python scripts/final_eval.py --report
+.venv/bin/python scripts/ablation.py           # representation ablation -> analysis/data/ablation/ (long)
 .venv/bin/python analysis/plot_final_eval.py   # figures of the saved runs -> analysis/figures/
 ```
 

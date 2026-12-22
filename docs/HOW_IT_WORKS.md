@@ -241,7 +241,29 @@ LP compaction, paired by seed: each step improves every one of the 8 seeds.
 
 ![LP compaction paired by seed, 24 largest cases](../analysis/figures/final_lp_paired.png)
 
-Figures: `.venv/bin/python analysis/plot_final_eval.py` (reads `analysis/data/final_eval/`).
+**Is the representation itself worth it?** Every row above already uses it, so it needs its
+own test: remove its parts from the final solver, one at a time
+([`analysis/ABLATION.md`](../analysis/ABLATION.md), `scripts/ablation.py`; run on a laptop, so
+compare these rows only with each other). Without islands, grouping is ignored by the SA;
+without the chains or the second tree, boundary codes are only priced in the SA cost.
+
+| configuration | score | quality | violation factor |
+|---|---|---|---|
+| **final solver** | **1.370** | 1.316 | **×1.04** |
+| no islands | 1.756 | 1.191 | ×1.47 |
+| no boundary chains | 2.086 | 1.380 | ×1.48 |
+| one tree (no right-top tree) | 2.626 | 1.328 | ×1.95 |
+| plain B\*-tree | 3.469 | 1.234 | ×2.80 |
+
+Every ablated configuration is worse on every one of the 100 cases. The representation is the
+largest single effect (−2.1, vs −0.22 for everything from M5 to final), and its cost is visible
+too: the unconstrained versions pack tighter (quality 1.19–1.23), which is part of our gap to the
+top teams. The penalties were not tuned for these variants, so the gaps are upper bounds.
+
+![Ablation of the representation](../analysis/figures/ablation.png)
+
+Figures: `.venv/bin/python analysis/plot_final_eval.py` (reads `analysis/data/final_eval/` and
+`analysis/data/ablation/`).
 
 ## 6. How to run and measure
 
