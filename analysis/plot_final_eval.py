@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from final_eval import OUT as DATA, mean_se, summarize  # noqa: E402
 
 FIG = ROOT / "analysis" / "figures"
+SCALE = 1.0  # figure size multiplier (fonts unchanged); the slides use smaller, denser copies
 SEEDS = range(8)
 # Adopted chain (top to bottom), then the variants that were evaluated but not adopted.
 MAIN = [("M5", "M5: trees + constraints"), ("M6", "M6: + GP seed"), ("M7a", "M7a: + compaction"),
@@ -44,11 +45,11 @@ def style(ax, grid_axis="x"):
         ax.spines[side].set_visible(False)
 
 
-def save(fig, name):
-    path = FIG / name
+def save(fig, name, out=None):
+    path = (out or FIG) / name
     fig.savefig(path, dpi=200, bbox_inches="tight", facecolor="white")
     plt.close(fig)
-    print("wrote", path.relative_to(ROOT))
+    print("wrote", path)
 
 
 def fig_scores(runs):
@@ -109,11 +110,11 @@ def fig_breakdown(runs):
     save(fig, "final_breakdown.png")
 
 
-def fig_by_size(runs):
+def fig_by_size(runs, out=None):
     """Per-case cost (mean over seeds) vs number of blocks: M5 and the final solver."""
-    fig, ax = plt.subplots(figsize=(9, 4.4))
+    fig, ax = plt.subplots(figsize=(9 * SCALE, 4.4 * SCALE))
     ax.axvspan(96.5, 121, color="#f2f2f2", zorder=0)
-    ax.text(108.75, 1.04, "24 largest cases\n86% of the score", ha="center", va="bottom", fontsize=10, color=INK2)
+    ax.text(108.75, 2.95, "24 largest cases\n86% of the score", ha="center", va="top", fontsize=10, color=INK2)
     for name, label, color, marker in (("M5", "M5 (random start, no compaction)", BLUE, "o"),
                                        ("LPX", "Final", ORANGE, "o")):
         per = runs[name]
@@ -122,22 +123,22 @@ def fig_by_size(runs):
         c = [sum(per[s][i]["cost"] for s in per) / len(per) for i in range(n_cases)]
         ax.scatter(k, c, s=36, color=color, edgecolor="white", lw=1.2, label=label, zorder=3)
     ax.axhline(1.0, color=INK2, lw=1, ls="--")
-    ax.text(21, 1.0, "reference layout = 1.0", va="bottom", fontsize=9, color=INK2)
+    ax.text(95, 1.01, "reference layout = 1.0", ha="right", va="bottom", fontsize=9, color=INK2)
     ax.set_xlim(19, 121)
-    ax.set_ylim(0.9, 2.7)
+    ax.set_ylim(0.9, 3.0)
     ax.set_xlabel("blocks in the case")
     ax.set_ylabel("cost (mean of 8 seeds)")
     ax.set_title("Per-case cost by case size")
     ax.legend(frameon=False, loc="upper left")
     style(ax, "y")
-    save(fig, "final_by_size.png")
+    save(fig, "final_by_size.png", out)
 
 
-def fig_lp_paired(runs):
+def fig_lp_paired(runs, out=None):
     """24 largest cases, per seed: M7a -> LP (coordinate descent) -> LPX (exact)."""
     steps = [("M7a", "M7a"), ("LP", "+ LP\n(coord. descent)"), ("LPX", "+ exact LP\n(final)")]
     big = lambda rows: [r for r in rows if r["n"] >= 97]  # noqa: E731
-    fig, ax = plt.subplots(figsize=(6.2, 4.4))
+    fig, ax = plt.subplots(figsize=(6.2 * SCALE, 4.4 * SCALE))
     means = []
     for x, (n, _) in enumerate(steps):
         means.append(sum(summarize(big(runs[n][s]))["score"] for s in SEEDS) / len(SEEDS))
@@ -152,7 +153,7 @@ def fig_lp_paired(runs):
     ax.set_ylabel("score, 24 largest cases")
     ax.set_title("LP compaction, paired by seed (gray = one seed)")
     style(ax, "y")
-    save(fig, "final_lp_paired.png")
+    save(fig, "final_lp_paired.png", out)
 
 
 def main():
