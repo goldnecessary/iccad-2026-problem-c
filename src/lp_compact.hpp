@@ -1,5 +1,5 @@
-// Wirelength-driven LP compaction with fixed relative order (docs/LPCOMP.md).
-// Two independent 1-D problems (x and y). Default off via SolveOptions::lp_compact.
+// Wirelength-driven LP compaction with fixed relative order (docs/LP_COMPACTION.md).
+// Two independent 1-D problems (x and y). On by default (SolveOptions::lp_compact).
 #pragma once
 
 #include "problem.hpp"

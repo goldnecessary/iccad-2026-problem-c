@@ -20,7 +20,7 @@ Legend
   edge color  cluster (one color per cluster id); thin black = no cluster
   side bars   required boundary side: green = touches the bbox edge, RED = violated
   label       block index; "M" = MIB member, "*" = member of a disconnected cluster
-Images go to analysis/figures/ unless --out is given.
+Images go to plots/ (git-ignored) unless --out is given.
 """
 import argparse
 import json
@@ -158,7 +158,7 @@ def main():
     ap.add_argument("cases", help="case id, or a list/range for a contact sheet (e.g. 93, 76-99)")
     ap.add_argument("--results", default=str(ROOT / "results" / "latest_results.json"))
     ap.add_argument("--run", action="store_true", help="solve now instead of reading --results")
-    ap.add_argument("--mode", default="overlap", choices=["lb_only", "overlap", "sequential"])
+    ap.add_argument("--mode", default="overlap", choices=["lb_only", "overlap"])
     ap.add_argument("--moves-per-block", type=float, default=1600)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--gt", action="store_true", help="also show the ground truth")
@@ -183,7 +183,7 @@ def main():
         r = results[i]
         return np.array(r["positions"]), r.get("tree_of")
 
-    out_dir = ROOT / "analysis" / "figures"
+    out_dir = ROOT / "plots"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     if len(ids) == 1:

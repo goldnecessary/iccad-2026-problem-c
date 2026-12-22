@@ -137,8 +137,7 @@ PYBIND11_MODULE(fpcore, m) {
 
     py::enum_<fp::PackMode>(m, "PackMode")
         .value("LB_ONLY", fp::PackMode::kLBOnly)
-        .value("OVERLAP", fp::PackMode::kOverlap)
-        .value("SEQUENTIAL", fp::PackMode::kSequential);
+        .value("OVERLAP", fp::PackMode::kOverlap);
 
     py::class_<fp::SolveOptions>(m, "SolveOptions")
         .def(py::init<>())
@@ -155,30 +154,20 @@ PYBIND11_MODULE(fpcore, m) {
         .def_readwrite("reheat", &fp::SolveOptions::reheat)
         .def_readwrite("reheat_on_fail", &fp::SolveOptions::reheat_on_fail)
         .def_readwrite("area_weight", &fp::SolveOptions::area_weight)
-        .def_readwrite("continuous_schedule", &fp::SolveOptions::continuous_schedule)
         .def_readwrite("t_final", &fp::SolveOptions::t_final)
         .def_readwrite("enforce_boundary", &fp::SolveOptions::enforce_boundary)
         .def_readwrite("use_islands", &fp::SolveOptions::use_islands)
         .def_readwrite("anchored_islands", &fp::SolveOptions::anchored_islands)
         .def_readwrite("in_place_islands", &fp::SolveOptions::in_place_islands)
-        .def_readwrite("pin_patience", &fp::SolveOptions::pin_patience)
         .def_readwrite("gp_init", &fp::SolveOptions::gp_init)
         .def_readwrite("gp_iters", &fp::SolveOptions::gp_iters)
         .def_readwrite("gp_lambda_max", &fp::SolveOptions::gp_lambda_max)
         .def_readwrite("gp_t_start", &fp::SolveOptions::gp_t_start)
-        .def_readwrite("gp_convert", &fp::SolveOptions::gp_convert)
         .def_readwrite("gp_cands", &fp::SolveOptions::gp_cands)
-        .def_readwrite("gp_ov_weight", &fp::SolveOptions::gp_ov_weight)
-        .def_readwrite("gp_corner_pull", &fp::SolveOptions::gp_corner_pull)
-        .def_readwrite("gp_whitespace", &fp::SolveOptions::gp_whitespace)
-        .def_readwrite("gp_diag", &fp::SolveOptions::gp_diag)
         .def_readwrite("gp_edge_fill", &fp::SolveOptions::gp_edge_fill)
-        .def_readwrite("gp_fit_outline", &fp::SolveOptions::gp_fit_outline)
         .def_readwrite("outline_shrink", &fp::SolveOptions::outline_shrink)
         .def_readwrite("gp_edge_obs", &fp::SolveOptions::gp_edge_obs)
         .def_readwrite("grow_mode", &fp::SolveOptions::grow_mode)
-        .def_readwrite("grow_cap", &fp::SolveOptions::grow_cap)
-        .def_readwrite("grow_min", &fp::SolveOptions::grow_min)
         .def_readwrite("compact", &fp::SolveOptions::compact)
         .def_readwrite("net_aware_moves", &fp::SolveOptions::net_aware_moves)
         .def_readwrite("net_aware_prob", &fp::SolveOptions::net_aware_prob)
@@ -242,24 +231,6 @@ PYBIND11_MODULE(fpcore, m) {
             d["last_outline"] = py::make_tuple(r.last_w, r.last_h);
             d["moves"] = r.stats.moves;
             d["req_rejects"] = r.stats.req_rejects;
-            d["gp_hpwl"] = r.stats.gp_hpwl;
-            d["seed_hpwl"] = r.stats.seed_hpwl;
-            d["seed_area"] = r.stats.seed_area;
-            d["seed_violation"] = r.stats.seed_violation;
-            {
-                py::list sp, gpp;
-                for (const auto& q : r.stats.seed_placement) sp.append(py::make_tuple(q.x, q.y, q.w, q.h));
-                for (const auto& q : r.stats.gp_placement) gpp.append(py::make_tuple(q.x, q.y, q.w, q.h));
-                d["seed_positions"] = sp;
-                d["gp_positions"] = gpp;
-                d["seed_tree_of"] = r.stats.seed_tree_of;
-                d["seed_W"] = r.stats.seed_W;
-                d["seed_H"] = r.stats.seed_H;
-                d["gp_exact_links"] = r.stats.gp_exact_links;
-                d["diag_ext"] = r.stats.diag_ext;
-                d["fit_area"] = r.stats.fit_area;
-                d["gp_fallback_links"] = r.stats.gp_fallback_links;
-            }
             d["accepted"] = r.stats.accepted;
             d["seconds"] = r.stats.seconds;
             return d;

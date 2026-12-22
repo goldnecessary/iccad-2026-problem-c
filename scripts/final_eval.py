@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "analysis" / "data" / "final_eval"
 REPORT = ROOT / "analysis" / "FINAL_EVAL.md"
 
-# Option sets (fpcore.SolveOptions fields). M5 / M6 / M7a as in analysis/method_comparison.py.
+# Option sets (fpcore.SolveOptions fields): the milestones of docs/DEVELOPMENT_LOG.md.
 CONFIGS = {
 # Every config sets the LP options explicitly: LPX became the default on 2026-12-22.
     "M5": dict(gp_init=0, reheat_on_fail=0.05, grow_mode=0, gp_edge_fill=0, gp_edge_obs=0, compact=0,
@@ -118,9 +118,10 @@ def git_state():
     try:
         rev = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
                              text=True, check=True).stdout.strip()
-        # Ignore this script's own outputs (deleting old results must not mark the code dirty).
-        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no", "--", ".",
-                                f":(exclude){OUT.relative_to(ROOT)}", f":(exclude){REPORT.relative_to(ROOT)}"],
+        # Ignore this script's own outputs (deleting old results must not mark the code dirty);
+        # with --out outside the repo there is nothing to exclude.
+        excl = [f":(exclude){p.relative_to(ROOT)}" for p in (OUT, REPORT) if p.is_relative_to(ROOT)]
+        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no", "--", ".", *excl],
                                cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip() != ""
         return rev + ("-dirty" if dirty else "")
     except (OSError, subprocess.CalledProcessError):

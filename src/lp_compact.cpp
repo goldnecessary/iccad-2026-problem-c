@@ -1,4 +1,4 @@
-// LP compaction (docs/LPCOMP.md): x-LP + y-LP with fixed relative order.
+// LP compaction (docs/LP_COMPACTION.md): x-LP + y-LP with fixed relative order.
 // Specialized solver: equality classes (cluster abutment / edge pins) + cyclic
 // coordinate descent with exact 1-D weighted medians under difference-constraint
 // windows. Snap free roots to 2^-11; propagate rigid offsets exactly.
@@ -378,8 +378,8 @@ bool solve_axis(const Problem& p, Placement& P, char axis, double lam,
 }
 
 
-// Exact version of solve_axis: the LP of docs/LPCOMP.md §2.2-2.3 (as in
-// analysis/lp_compaction_prototype.py), solved by HiGHS dual simplex so the optimum is a
+// Exact version of solve_axis: the LP of docs/LP_COMPACTION.md §2.2-2.3 (as in the
+// removed Python prototype), solved by HiGHS simplex so the optimum is a
 // vertex. Columns: x_i (n), |.| aux per b2b net, per p2b net, far edge E.
 bool solve_axis_exact(const Problem& p, Placement& P, char axis, double lam,
                       const std::vector<PairAxis>& axes, const std::vector<ClusterEdge>& tree) {

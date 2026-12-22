@@ -2,6 +2,9 @@
 
 Branch `gp-init`。面積階段的第一步：SA 結束後，把最終版面往左下壓縮。程式在 [src/compaction.cpp](../src/compaction.cpp)，選項 `SolveOptions.compact`，預設開啟。
 
+在最終版本中，這一步之後還有 **LP compaction**（[LP_COMPACTION.md](LP_COMPACTION.md)）：在同樣的固定順序下，直接用 LP 最小化線長。
+
+
 ## 1. 起點：掃描線的想法
 
 **觀察：** M6 的版面裡，水平和垂直方向都還有很多縫隙（[figures/m5_vs_m6_case90.png](figures/m5_vs_m6_case90.png)）。
@@ -85,16 +88,13 @@ top-24，4 個亂數seed，bbox 面積減少的比例：
 
 **結論：** 後處理壓縮主要的效果是「把空白集中到角落」並縮短線長，面積只少一點。要再縮小面積，必須改變順序，把長鏈拆開，這需要 SA 參與。
 
-## 4. 下一步
+## 4. 後續（這些想法後來怎麼了）
 
-1. **把壓縮放進 SA**：每次 evaluate 都先壓縮再算 cost，SA 就會看到壓縮後的面積和線長，可能會主動避開長鏈。代價是每個 move 變慢，而且位置不再完全由樹決定。
-2. **利用壓縮後的餘裕降低線長**：不在最長鏈上的 block 有左右餘裕，可以往連線的另一端移，例如每個 block 在 [最左, 最右] 範圍內取線長最短的位置。
-3. **處理長鏈本身**：在壓縮後找出決定寬度 / 高度的那條最長鏈，讓 SA 優先移動鏈上的 block。
+1. **利用壓縮後的餘裕降低線長** → 做成了 LP compaction（T4，[LP_COMPACTION.md](LP_COMPACTION.md)），預設開啟：
+   全部 100 case 從 1.395 降到 1.378（8 個亂數seed）。如同這裡的預測，它只縮短線長，面積不變。
+2. **把壓縮放進 SA**（T5）和 **處理長鏈本身**：時間不夠，沒有做。要真正縮小面積，仍然需要 SA 改變順序。
 
 ## 5. 重現
 
-- 開關：`SolveOptions.compact`（預設 true；設成 false 就是 M6 原本的行為）。
-- Python 原型（邏輯與 C++ 版相同，scratchpad，未進 repo）：
-  - scratchpad 的 `compact.py`（含 `scanline_bound`）
-  - `cmeas.py`（量測）
-  - `cdiag3.py`（拿掉各種限制後的上限）
+- 開關：`SolveOptions.compact`（預設 true；`compact=0 lp_compact=0` 就是 M6 原本的行為）。
+- 3 節的面積上限分析是用 scratchpad 裡的 Python 原型量的（邏輯與 C++ 版相同），沒有放進 repo。

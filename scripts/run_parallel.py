@@ -42,7 +42,7 @@ def main():
     ap.add_argument("--moves-per-block", type=float, default=400.0)
     ap.add_argument("--time-limit", type=float, default=0.0)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--mode", default="overlap", choices=["lb_only", "overlap", "sequential"])
+    ap.add_argument("--mode", default="overlap", choices=["lb_only", "overlap"])
     ap.add_argument("--aspect", type=float, default=1.0)
     ap.add_argument("--phases", type=int, default=14)
     ap.add_argument("--penalty", type=float, default=10.0)
@@ -51,13 +51,11 @@ def main():
     ap.add_argument("--reheat", type=float, default=0.003)
     ap.add_argument("--reheat-on-fail", type=float, default=0.003)
     ap.add_argument("--area-weight", type=float, default=1.0)
-    ap.add_argument("--continuous", action="store_true", help="one cooling schedule across phases")
     ap.add_argument("--t-final", type=float, default=1e-4)
     ap.add_argument("--no-boundary", action="store_true", help="M2 behavior: ignore boundary codes")
     ap.add_argument("--no-islands", action="store_true", help="M3 behavior: clusters as single blocks")
     ap.add_argument("--no-anchored", action="store_true", help="M4 behavior: no anchored islands")
     ap.add_argument("--no-in-place", action="store_true", help="M5a behavior: rigid root/corner islands")
-    ap.add_argument("--pin-patience", type=int, default=1)
     ap.add_argument("--no-gp", action="store_true", help="M5 behavior: random initial forest, no GP seed")
     ap.add_argument("--gp-iters", type=int, default=400)
     ap.add_argument("--gp-lambda-max", type=float, default=200.0)
@@ -82,10 +80,10 @@ def main():
                          init_whitespace=args.init_whitespace, penalty_ramp=args.penalty_ramp,
                          reheat=args.reheat, reheat_on_fail=args.reheat_on_fail,
                          area_weight=args.area_weight,
-                         continuous_schedule=args.continuous, t_final=args.t_final,
+                         t_final=args.t_final,
                          enforce_boundary=not args.no_boundary, use_islands=not args.no_islands,
                          anchored_islands=not args.no_anchored,
-                         in_place_islands=not args.no_in_place, pin_patience=args.pin_patience,
+                         in_place_islands=not args.no_in_place,
                          gp_init=not args.no_gp, gp_iters=args.gp_iters,
                          gp_lambda_max=args.gp_lambda_max, gp_t_start=args.gp_t_start,
                          net_aware_moves=args.net_aware, net_aware_prob=args.net_aware_prob,

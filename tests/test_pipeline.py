@@ -69,7 +69,7 @@ def test_validation_set_agrees_with_evaluator():
         assert fpcore.check_feasibility(prob, np.array(pos))["ok"], f"case {c['id']}"
         assert official(c, pos).is_feasible, f"case {c['id']}: evaluator says infeasible"
         # Sizes on the 2^-10 grid; positions on 2^-11 (the default LP compaction's half grid,
-        # docs/LPCOMP.md 2.4). Both dyadic, so abutment stays bit-exact.
+        # docs/LP_COMPACTION.md 2.4). Both dyadic, so abutment stays bit-exact.
         sizes = np.array(pos)[:, 2:] * 1024
         assert np.array_equal(sizes, np.round(sizes)), f"case {c['id']}: off-grid size"
         xy = np.array(pos)[:, :2] * 2048

@@ -2,6 +2,11 @@
 
 Branch `gp-init`。M5d 之後的第一個大步驟。目標是**降低線長**，面積留到下一階段處理。
 
+> 整理說明（2026-12-22）：4.2–4.4 的實驗選項（`gp_convert`、`gp_ov_weight`、`gp_corner_pull`、
+> `gp_whitespace`、`gp_fit_outline`、`gp_diag`、`grow_mode` 1 / 3）和診斷腳本 `analysis/quality_gap.py`
+> 都沒有採用，已從程式碼移除。要重跑這些實驗，請 checkout commit `618d4e0`（移除前的最後一版）。
+> 最終版本的數字見 [`analysis/FINAL_EVAL.md`](../analysis/FINAL_EVAL.md)。
+
 用語：
 - **起始seed**：SA 開始時的版面，也就是 GP 的結果轉成 B*-tree 再 pack 出來的版面。
 - **亂數seed**：亂數產生器的起始值。
@@ -13,7 +18,10 @@ Branch `gp-init`。M5d 之後的第一個大步驟。目標是**降低線長**�
 |---|---|---|---|---|
 | M5d（沒有 GP） | 1.575 | 1.620 / 1.531（平均 1.575） | 0.583 | 0.349 |
 | **M6** | **1.415** | **1.393 / 1.411（平均 1.402）** | **0.457** | **0.254** |
-| M6 + compaction（目前預設，見 [COMPACTION.md](COMPACTION.md)） | 1.387 | 1.368 / 1.374（平均 1.371） | 0.433 | 0.229 |
+| M6 + compaction（M7a，見 [COMPACTION.md](COMPACTION.md)） | 1.387 | 1.368 / 1.374（平均 1.371） | 0.433 | 0.229 |
+
+最終評估（eda38 工作站，8 個亂數seed，見 [`analysis/FINAL_EVAL.md`](../analysis/FINAL_EVAL.md)）：全部 100 case
+M5 1.597 → M6 1.419 → M7a 1.395 → 最終版（+ LP compaction）1.378。M5 → M6 仍是整個專案最大的一步。
 
 - 條件：400 moves/block。HPWL / area gap 是各 case 的簡單平均；score 是官方 e^(n/12) 加權平均。
 - 執行時間：全部 100 個 case 合計大約 30–40 s，和 M5 差不多。
@@ -30,7 +38,7 @@ Branch `gp-init`。M5d 之後的第一個大步驟。目標是**降低線長**�
 
 ## 2. 為什麼做 GP
 
-`analysis/quality_gap.py` 在 top-24 上量到：
+`analysis/quality_gap.py`（已移除，見開頭說明）在 top-24 上量到：
 - 在相同 bbox 面積下，最重的 10% net 長度是 GT 的 **2.6 倍**；
 - 其餘的 net 只有 GT 的 1.18 倍。
 
@@ -38,7 +46,7 @@ Branch `gp-init`。M5d 之後的第一個大步驟。目標是**降低線長**�
 
 ## 3. 目前的完整流程（從初始化到 SA）
 
-1. **初始外框**：面積 = 1.15 × Σ block 面積，長寬比 1，套用 pin 和最小寬高（見 `FLOW_REVIEW.md` 1.2）。
+1. **初始外框**：面積 = 1.15 × Σ block 面積，長寬比 1；被貼右 / 上邊的 preplaced block 固定的寬或高保持不變（pin），寬高也不小於 preplaced block 的右 / 上緣和每個 block 可能的最小寬高。
 2. **隨機 forest + 估 t0**：在這個外框下隨機走一段，估出起始溫度 t0。
 3. **soft block 變正方形**：每個可變形的形狀變數都設成正方形。
 4. **貼邊 block 壓扁**（`fit_edges`，`gp_edge_fill` 0.8、`gp_edge_obs`）：
@@ -67,12 +75,12 @@ Branch `gp-init`。M5d 之後的第一個大步驟。目標是**降低線長**�
      - λ：0.02 → 200
      - 步長：0.03 → 0.003（× √(W·H)）
      - γ：0.1 → 0.01（× √(W·H)）
-   - 結束時大約還有 1.5% 的重疊。這是懲罰法的平衡點，不是主要問題（見 `FLOW_REVIEW.md` 3.3）。
+   - 結束時大約還有 1.5% 的重疊。這是懲罰法的平衡點，不是主要問題（見 4.3）。
 7. **分配到兩棵樹**：
    - 有 tree 要求的 item 照要求分配。
    - 其餘 item：x/W + y/H < 1 → LB 樹，否則 → RT 樹。
    - 某棵樹沒有任何 item 時，把最靠近它角落的自由 item 搬過去。
-8. **轉成 B*-tree**（`build_by_insertion`，`gp_convert` 0）：
+8. **轉成 B*-tree**（`build_by_insertion`）：
    - **root**：鎖定的 item（BL / TR 角落 block，或角落 island）；沒有的話，用最靠近該樹角落的 item。
    - **插入順序**：其餘 item 依它在該樹 frame 中的 x + y 由小到大插入。
    - **選位置**：每個 item 找 8 個「錨點離自己 GP 位置最近」的合法掛法。
@@ -89,7 +97,7 @@ Branch `gp-init`。M5d 之後的第一個大步驟。目標是**降低線長**�
    - 後面的 phase：
      - 可行 → 外框縮小，溫度 0.003·t0；
      - **失敗 → 外框面積 ×1.05，只加在溢出的那一邊**（`grow_mode` 2），**溫度仍是 0.003·t0，不加熱**（`reheat_on_fail`）。
-10. **compaction（M6 之後加的後處理）**：最終版面往左下壓縮，估計 cost 沒變差才採用（[COMPACTION.md](COMPACTION.md)）。
+10. **後處理（M6 之後加的）**：最終版面往左下壓縮（[COMPACTION.md](COMPACTION.md)），再用 LP 在固定順序下最小化線長（[LP_COMPACTION.md](LP_COMPACTION.md)）。兩者都是估計 cost 沒變差才採用。
 
 ## 4. 設計過程（依時間順序）
 
@@ -135,7 +143,17 @@ GP 的 HPWL gap 0.31，轉換後變 0.61，損失了一半。試了三個想法�
 
 ### 4.3 診斷溢出：邊界鏈 × 障礙物（commit 7b14a27）
 
-- 用 `gp_diag` 開關分別拿掉可能的原因，量各棵樹的延伸比例：
+- 用 `gp_diag` 開關分別拿掉可能的原因，量各棵樹從自己的角落延伸到外框的倍數：
+
+| 條件 | LB x | LB y | RT x | RT y |
+|---|---|---|---|---|
+| 轉換器現狀 | 1.10 | 1.32 | 1.19 | 1.15 |
+| 拿掉障礙物 | 0.95 | 1.10 | 0.87 | 0.98 |
+| 拿掉 boundary 要求 | 0.96 | 0.96 | 0.98 | 0.92 |
+| 兩者都拿掉 | 0.92 | 0.95 | 0.85 | 0.91 |
+| GP 位置（參考） | 0.89 | 0.89 | 0.86 | 0.89 |
+| GP 位置直接壓緊（不經過樹） | 0.94 | 0.93 | 0.88 | 0.90 |
+
   - **pack 順序**：影響很小（0.92 / 0.95，接近 GP 直接壓緊的結果）。
   - **主因是邊界鏈 × 障礙物**：
     - 邊界鏈：L 碼都在 x = 0 那一欄，B 碼都在 y = 0 那一列；
@@ -189,19 +207,17 @@ top-24 @400，8 個亂數seed：
 
 ## 6. 選項與重現
 
-| 選項 | 預設 | 用途 |
+| 選項（`SolveOptions`） | 預設 | 用途 |
 |---|---|---|
 | `gp_init` | true | 開關 GP 起始解 |
 | `gp_iters` / `gp_lambda_max` | 400 / 200 | GP 步數 / 最終重疊權重 |
 | `gp_t_start` | 0.003 | 第一個 phase 的起始溫度（× t0） |
+| `gp_cands` | 8 | 轉樹時每個 item 試幾個掛法 |
 | `gp_edge_fill` / `gp_edge_obs` | 0.8 / true | 貼邊 block 壓扁比例 / 預算是否扣掉障礙物 |
 | `reheat_on_fail` | 0.003 | 失敗 phase 之後的起始溫度（M5 是 0.05） |
-| `compact` | true | 後處理 compaction（[COMPACTION.md](COMPACTION.md)） |
-| `grow_mode` | 2 | 0 = ×1.05 固定長寬比，1 / 3 = 量測需求放大（不採用），2 = 只放大溢出的那一邊 |
-| `gp_convert`、`gp_cands`、`gp_ov_weight`、`gp_corner_pull`、`gp_whitespace`、`gp_fit_outline`、`gp_diag` | 0 / 8 / 2 / 0 / −1 / false / 0 | 4.2–4.4 的實驗選項 |
+| `grow_mode` | 2 | 0 = ×1.05 固定長寬比（M5），2 = 只放大溢出的那一邊 |
+| `compact` / `lp_compact` / `lp_exact` | true | 後處理（[COMPACTION.md](COMPACTION.md)、[LP_COMPACTION.md](LP_COMPACTION.md)） |
 
-- 還原 M5 的行為：`gp_init=0 reheat_on_fail=0.05 grow_mode=0 gp_edge_fill=0 gp_edge_obs=0`。
-- `solve_detailed` 的診斷輸出：
-  - `gp_hpwl`、`seed_hpwl`、`seed_area`、`seed_violation`
-  - `gp_positions`、`seed_positions`、`seed_tree_of`
-  - `diag_ext`、`phases`
+- 還原 M5 的行為：`gp_init=0 reheat_on_fail=0.05 grow_mode=0 gp_edge_fill=0 gp_edge_obs=0 compact=0 lp_compact=0`。
+  還原 M6：`compact=0 lp_compact=0`。`scripts/final_eval.py` 裡有這幾組設定。
+- 看 GP 的效果：`.venv/bin/python scripts/viz.py 90 --gt`（目前的結果）；4.x 的診斷輸出（`seed_positions`、`diag_ext` 等）已移除，見開頭說明。

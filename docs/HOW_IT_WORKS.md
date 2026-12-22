@@ -1,7 +1,8 @@
 # How the floorplanner works
 
-A plain-language walkthrough of the solver as of 2026-12-05 (`main`, "M7a").
-For the history of how we got here, see `docs/DEVELOPMENT_LOG.md`.
+A plain-language walkthrough of the final solver (2026-12-22: M7a + exact LP compaction).
+Design notes per stage: [`GP_SEED.md`](GP_SEED.md), [`COMPACTION.md`](COMPACTION.md),
+[`LP_COMPACTION.md`](LP_COMPACTION.md). How we got here: [`DEVELOPMENT_LOG.md`](DEVELOPMENT_LOG.md).
 
 ## 1. The problem in one paragraph
 
@@ -59,6 +60,11 @@ allowed but charged at their real price.
 
 Entry point: `fp::solve_detailed` (`src/solver.cpp`) → `Annealer` (`src/sa.cpp`).
 
+```
+constraints → structure → start outline → GP seed → trees → SA + outline loop
+            → constraint-graph compaction → LP compaction → (fallbacks)
+```
+
 ### Step 1 — Turn the constraints into structure (once per case)
 
 - **Shapes** (`src/shape_model.*`): fixed and preplaced blocks keep their shape. Each MIB group
@@ -89,7 +95,7 @@ Entry point: `fp::solve_detailed` (`src/solver.cpp`) → `Annealer` (`src/sa.cpp
 Area = 1.15 × total block area, square, but any width / height fixed by preplaced blocks on
 the right / top edge is respected.
 
-### Step 3 — Global placement seed (`src/global_place.*`)
+### Step 3 — Global placement seed (`src/global_place.*`, details: [`GP_SEED.md`](GP_SEED.md))
 
 1. Soft blocks start square; blocks that must touch an edge are flattened if the edge would
    otherwise be too short for all of them (`gp_edge_fill`, minus obstacles on that edge).
@@ -118,29 +124,49 @@ and overflows least. Result: a legal tree layout that roughly follows the GP arr
   GP arrangement is not scrambled.
 - The best feasible layout of each phase is kept; the final pick trades HPWL against area.
 
-### Step 6 — Compaction (`src/compaction.*`)
+### Step 6 — Compaction (`src/compaction.*`, details: [`COMPACTION.md`](COMPACTION.md))
 
 The final layout is pushed toward the bottom-left (x, then y) while keeping block order,
 preplaced blocks, cluster contacts and right / top edge contacts. Kept only if the estimated
 cost improves. Saves ~1.7% area and shortens nets.
 
-### Step 7 — Safety net
+### Step 7 — LP compaction (`src/lp_compact.*`, details: [`LP_COMPACTION.md`](LP_COMPACTION.md))
+
+With the block order fixed, every pair of blocks is kept apart along one axis, so the problem
+splits into an x-LP and a y-LP that minimize weighted wirelength exactly (HiGHS, warm-started;
+~30 ms on a large case). Cluster contacts, preplaced blocks and edge contacts are kept, the
+bounding box may not grow, and coordinates land on the 2^-11 grid so abutments stay exact.
+Kept only if the estimated cost improves. Shortens wires; area is unchanged.
+
+### Step 8 — Safety net
 
 If something goes wrong, the solver falls back to a single-tree run with a loose outline,
 then a shelf packer, then a plain stack. **Every case always gets a legal answer.**
 
-## 5. Where the numbers stand (all 100 validation cases, 400 moves/block, RF = 1)
+## 5. Where the numbers stand
 
-| version | score | total runtime |
-|---|---|---|
-| M5 (`main`): trees + constraints | 1.575 | 27 s |
-| M6: + GP seed and gentler outline loop | 1.402 | 29 s |
-| **M7a: + compaction** | **1.371** | 29 s |
-| contest top 3 (equivalent at RF = 1) | ≤ 1.07–1.08 | 25–31 s |
+All 100 validation cases, 400 moves/block, RF = 1, **8 seeds** on one machine (eda38);
+runtime = one case at a time, summed over the 100 cases. Full tables:
+[`analysis/FINAL_EVAL.md`](../analysis/FINAL_EVAL.md).
 
-Where our remaining cost comes from: **wirelength and area, not violations.** On the 24
-largest cases the HPWL gap is ~0.43 and the area gap ~0.23 (our bounding box is ~23% larger
-than the reference's, which wastes only ~3% of its area). Violations only cost ~×1.03.
+| version | adds | score (mean ± s.e.) | runtime |
+|---|---|---|---|
+| M5 | B\*-trees + constraints by construction (random start) | 1.597 ± 0.052 | 40.1 s |
+| M6 | GP seed, gentler outline loop | 1.419 ± 0.015 | 43.4 s |
+| M7a | constraint-graph compaction | 1.395 ± 0.014 | 43.4 s |
+| **final** | **exact LP compaction (default)** | **1.378 ± 0.014** | **44.9 s** |
+| (not adopted) | net-aware moves (T2) on M7a | 1.394 ± 0.011 | 43.1 s |
+| contest top 3 | (equivalent at RF = 1, hidden test set) | ≤ 1.071–1.082 | 25–31 s |
+
+Contest numbers: the organizers' Problem C award slides give official scores 0.7495 / 0.7530 /
+0.7573 at 28.2 / 25.2 / 31.1 s. Official score = quality × violation factor × max(0.7, RF^0.3)
+with the first two ≥ 1, so score / 0.7 is an upper bound on their RF = 1 score. Only the
+published scores were used, nothing about any team's method. Different machine and test set,
+so the comparison is rough.
+
+Where our remaining cost comes from: **wirelength and area, not violations.** HPWL gap 0.41,
+area gap 0.22 (our bounding box is ~22% larger than the reference's); violations only cost
+×1.05. Every case is feasible on every seed; the fallback was used once (M5, seed 1, case 91).
 
 ## 6. How to run and measure
 
@@ -150,6 +176,7 @@ than the reference's, which wastes only ~3% of its area). Violations only cost ~
 .venv/bin/python scripts/run_parallel.py --cases 76-99 --seed 3 # 24 largest, another seed
 .venv/bin/python scripts/viz.py 93 --gt                         # look at a layout
 .venv/bin/python tests/test_pipeline.py                         # tests (check the exit code!)
+.venv/bin/python scripts/final_eval.py --report                 # rebuild analysis/FINAL_EVAL.md
 ```
 
 - Judge changes on **8 seeds** of the 24 largest cases; one run varies by ±0.04.
@@ -160,13 +187,15 @@ than the reference's, which wastes only ~3% of its area). Violations only cost ~
 | file | role |
 |---|---|
 | `my_optimizer.py` | evaluator entry point (`MyOptimizer`) → C++ module `fpcore` |
-| `src/solver.cpp` | top level: anneal → compaction → fallbacks |
+| `src/solver.cpp` | top level: anneal → compaction → LP compaction → fallbacks |
 | `src/sa.cpp` | the annealer: items, requirements, outline loop, moves, GP conversion |
 | `src/global_place.*` | GP seed |
 | `src/packing.*` | packs trees / islands into coordinates (frames, obstacles, clamp) |
 | `src/bstar.*`, `src/tree_moves.*` | B\*-tree data structure; requirement-preserving moves |
 | `src/shape_model.*` | soft / fixed / MIB shapes |
-| `src/compaction.*` | post-SA compaction |
+| `src/compaction.*` | post-SA constraint-graph compaction |
+| `src/lp_compact.*` | post-SA LP compaction (coordinate descent + exact HiGHS) |
 | `src/metrics.*`, `src/feasibility.*` | official cost and hard-constraint checks (match the evaluator exactly) |
-| `scripts/` | parallel runner, result summary, viewer |
-| `analysis/` | data studies and write-ups (GP: `M6_GP.md`, compaction: `COMPACTION.md`, flow review: `FLOW_REVIEW.md`, contest comparison) |
+| `scripts/` | parallel runner, final evaluation (`final_eval.py`), result summary, viewer |
+| `analysis/` | validation-set statistics (`FINDINGS.md`), clamp experiment, final evaluation results |
+| `docs/` | this file, per-stage design notes, development log |

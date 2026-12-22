@@ -3,7 +3,21 @@
 This is the full `CLAUDE.md` as it stood at commit b129d45 (branch `gp-init`, 2026-12-05),
 kept verbatim: design rationale, every milestone (M1–M7a) with its experiments and
 numbers, and the decisions taken along the way. Some parts are outdated (e.g. "Known
-problems as of M4"); the current state is in `CLAUDE.md` and `docs/HOW_IT_WORKS.md`.
+problems as of M4"); the current state is in `docs/HOW_IT_WORKS.md`. What happened after
+2026-12-05 (net-aware moves, LP compaction, final evaluation, cleanup) is appended at the end:
+[After the archive](#after-the-archive-2026-12-05--12-22).
+
+Some files named below were removed or moved in the final cleanup (2026-12-22). The removed
+ones are in git history at commit `618d4e0`:
+- moved: `analysis/M6_GP.md` → `docs/GP_SEED.md`, `analysis/COMPACTION.md` →
+  `docs/COMPACTION.md`, `docs/LPCOMP.md` → `docs/LP_COMPACTION.md`;
+- removed: `analysis/FLOW_REVIEW.md`, `analysis/CONTEST_COMPARISON.md` (its conclusions are
+  summarized at the end), `analysis/quality_gap.py`, `analysis/method_comparison.py`,
+  `analysis/contest_comparison.py`, `analysis/lp_compaction_prototype.py`, old figures;
+- options removed from the code because they were never adopted: `continuous_schedule`,
+  `pin_patience`, `PackMode::kSequential`, `grow_mode` 1 / 3 (`grow_cap`, `grow_min`),
+  `gp_convert`, `gp_ov_weight`, `gp_corner_pull`, `gp_whitespace`, `gp_fit_outline`,
+  `gp_diag`, and the seed diagnostics in `solve_detailed`.
 
 ---
 
@@ -224,7 +238,7 @@ Current standing (all 100 cases @1600 moves/block): score ~1.40, quality ~1.25, 
    Official winners: 0.7495 on the hidden set in 28 s total → quality × violation ≤ 1.071
    (RF floor 0.7). Ours at ~30 s (400 moves/block): 1.575 at RF = 1. 1600 moves/block is
    likely worse officially than 400 (runtime penalty). Always report total runtime with
-   scores. See `analysis/CONTEST_COMPARISON.md`.
+   scores. See "Contest comparison" in [After the archive](#after-the-archive-2026-12-05--12-22).
 (Conflicting constraints are nearly absent; the few that exist are in "Special cases".)
 
 ## Implementation notes
@@ -557,3 +571,50 @@ Current standing (all 100 cases @1600 moves/block): score ~1.40, quality ~1.25, 
 - Adya & Markov, "Fixed-Outline Floorplanning: Enabling Hierarchical Design,"
   IEEE TVLSI 11(6), 2003.
 - PARSAC (Intel), arXiv:2405.05495 — boundary-fixing moves, anchored preplaced blocks.
+
+---
+
+## After the archive (2026-12-05 → 12-22)
+
+**Contest comparison (M5d, from the removed `analysis/CONTEST_COMPARISON.md`).** Budget sweep at
+RF = 1, seeds 0 / 1: 100 / 200 / 400 / 800 / 1600 / 3200 moves/block gave 2.198 / 1.682 /
+1.575 / 1.467 / 1.400 / 1.334 at 9.6 / 17 / 30 / 62 / 122 / 235 s. Each doubling buys only
+~0.07 while doubling the runtime, so more moves alone cannot reach the winners (≤ ~1.07), and
+under the official runtime factor the best budget is ~200–400 moves/block. 101–120-block
+cases carry 81% of the weight and 84% of the excess cost.
+
+**T2 — net-aware moves** (`net_aware_moves`, default off). On delete-and-reinsert, with
+probability 0.35 attach the item next to a strongly connected neighbor (by net weight and GP
+proximity) instead of a random legal spot. 24 largest cases, 8 seeds: 1.3952 vs M7a 1.3978
+(−0.003, no clear difference); on top of the coordinate-descent LP compaction 1.3814 vs
+1.3857 (−0.004, also within noise). **Not adopted.**
+
+**T4 — LP compaction** (`lp_compact`, `lp_exact`, default on since 2026-12-22). Full design:
+`docs/LP_COMPACTION.md`. A Python prototype gave −0.016 on the 24 largest cases. The C++
+coordinate-descent solver (LP) gave 1.3857 vs M7a 1.3978; the exact HiGHS version (LPX),
+warm-started from the coordinate-descent point, gave 1.3805 (−0.017, WIN; −0.0052 ± 0.0007 vs
+LP, better on all 8 seeds). Wirelength only; area unchanged.
+
+**Not done** (out of time): T1 faster evaluation (incremental repacking), T3 priced boundary
+codes, T5 compaction inside SA, T6 best-of-K runs and runtime calibration.
+
+**Final evaluation** (`scripts/final_eval.py` → `analysis/FINAL_EVAL.md`; eda38, 8 seeds,
+all 100 cases, 400 moves/block, RF = 1, serial runtime of 100 cases):
+
+| config | score | runtime |
+|---|---|---|
+| M5 | 1.5965 ± 0.0518 | 40.1 s |
+| M6 | 1.4186 ± 0.0149 | 43.4 s |
+| M7a | 1.3952 ± 0.0141 | 43.4 s |
+| LP | 1.3829 ± 0.0141 | 44.3 s |
+| NET | 1.3935 ± 0.0108 | 43.1 s |
+| BOTH (LP + NET, coordinate descent) | 1.3797 ± 0.0104 | 43.4 s |
+| **LPX (final default)** | **1.3776 ± 0.0139** | 44.9 s |
+
+All runs feasible; one fallback (M5, seed 1, case 91). Final: HPWL gap 0.406, area gap 0.220,
+violation factor ×1.048.
+
+**Cleanup (2026-12-22).** Unused experiment options, scripts, data and figures were removed
+(list at the top of this file). Checked on M5 / M7a / LPX / NET × seeds 0–1 × 100 cases:
+every per-case cost, HPWL, area and violation value is identical before and after, and both
+test suites pass.

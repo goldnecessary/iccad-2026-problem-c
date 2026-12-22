@@ -33,59 +33,6 @@ inline bool overlap(double dx, double dy, double sw, double sh, Pair& p) {
 
 }  // namespace
 
-void constraint_compact(std::vector<Rect>& rects, const std::vector<Rect>& obstacles) {
-    const int n = static_cast<int>(rects.size());
-    std::vector<double> cx(n), cy(n);
-    for (int i = 0; i < n; ++i) {
-        cx[i] = rects[i].x + rects[i].w / 2;
-        cy[i] = rects[i].y + rects[i].h / 2;
-    }
-    // horiz[i*n+j]: the pair is separated in x (else in y).
-    std::vector<char> horiz(size_t(n) * n, 0);
-    for (int i = 0; i < n; ++i)
-        for (int j = i + 1; j < n; ++j) {
-            const double sw = rects[i].w + rects[j].w, sh = rects[i].h + rects[j].h;
-            const double ox = (sw / 2 - std::abs(cx[i] - cx[j])) / sw;
-            const double oy = (sh / 2 - std::abs(cy[i] - cy[j])) / sh;
-            bool h;
-            if (ox <= 0 && oy > 0) h = true;
-            else if (oy <= 0 && ox > 0) h = false;
-            else h = ox <= oy;  // both separated: larger gap; both overlapping: smaller overlap
-            horiz[size_t(i) * n + j] = horiz[size_t(j) * n + i] = h;
-        }
-    std::vector<int> ord(n);
-    std::vector<double> lb[2] = {std::vector<double>(n, 0), std::vector<double>(n, 0)};
-    for (int round = 0; round < 16; ++round) {
-    for (int axis = 0; axis < 2; ++axis) {
-        const std::vector<double>& c = axis == 0 ? cx : cy;
-        for (int i = 0; i < n; ++i) ord[i] = i;
-        std::stable_sort(ord.begin(), ord.end(), [&](int a, int b) { return c[a] < c[b]; });
-        std::vector<double> pos(n, 0);
-        for (int a = 0; a < n; ++a) {
-            const int j = ord[a];
-            double v = lb[axis][j];
-            for (int b = 0; b < a; ++b) {
-                const int i = ord[b];
-                if (bool(horiz[size_t(i) * n + j]) == (axis == 0))
-                    v = std::max(v, pos[i] + (axis == 0 ? rects[i].w : rects[i].h));
-            }
-            pos[j] = v;
-        }
-        for (int i = 0; i < n; ++i) (axis == 0 ? rects[i].x : rects[i].y) = pos[i];
-    }
-    bool moved = false;
-    for (int i = 0; i < n; ++i)
-        for (const Rect& o : obstacles) {
-            const Rect& r = rects[i];
-            if (r.x >= o.x2() - 1e-9 || o.x >= r.x2() - 1e-9 || r.y >= o.y2() - 1e-9 || o.y >= r.y2() - 1e-9) continue;
-            if (o.x2() - r.x <= o.y2() - r.y) lb[0][i] = std::max(lb[0][i], o.x2());
-            else lb[1][i] = std::max(lb[1][i], o.y2());
-            moved = true;
-        }
-    if (!moved) break;
-    }
-}
-
 GPResult global_place(const std::vector<GPItem>& items, const std::vector<GPNet>& nets,
                       const std::vector<Rect>& obstacles, double W, double H,
                       const GPOptions& opt) {
@@ -109,10 +56,6 @@ GPResult global_place(const std::vector<GPItem>& items, const std::vector<GPNet>
         if (it.pull & kRight) x[i] = W - it.w / 2;
         if (it.pull & kBottom) y[i] = it.h / 2;
         if (it.pull & kTop) y[i] = H - it.h / 2;
-        if (opt.init) {
-            x[i] = (*opt.init)[i].x;
-            y[i] = (*opt.init)[i].y;
-        }
     }
 
     // Obstacles as centered rects.
@@ -147,10 +90,9 @@ GPResult global_place(const std::vector<GPItem>& items, const std::vector<GPNet>
     const int iters = std::max(1, opt.iters);
     const double b1 = 0.9, b2 = 0.999;
     const double lambda_rate = std::pow(opt.lambda_max / opt.lambda0, 1.0 / iters);
-    const int t_begin = static_cast<int>(opt.f_begin * iters), t_end = static_cast<int>(opt.f_end * iters);
-    double lambda = opt.lambda0 * std::pow(lambda_rate, t_begin);
+    double lambda = opt.lambda0;
     Pair p;
-    for (int t = t_begin; t < t_end; ++t) {
+    for (int t = 0; t < iters; ++t) {
         const double f = double(t) / iters;
         const double gamma = s * opt.gamma0 * std::pow(opt.gamma1 / opt.gamma0, f);
         const double lr = s * opt.lr0 * std::pow(opt.lr1 / opt.lr0, f);
@@ -189,15 +131,9 @@ GPResult global_place(const std::vector<GPItem>& items, const std::vector<GPNet>
             if (a.pull & kRight) gx[i] += kb * 2 * (r - W);
             if (a.pull & kBottom) gy[i] += kb * 2 * bt;
             if (a.pull & kTop) gy[i] += kb * 2 * (tp - H);
-            if (a.corner >= 0 && opt.corner_pull > 0) {  // linear gravity toward the corner
-                const double kc = opt.corner_pull * a.w * a.h / (item_area * s);
-                const double sg = a.corner == 0 ? 1.0 : -1.0;
-                gx[i] += sg * kc;
-                gy[i] += sg * kc;
-            }
         }
         // Adam step.
-        const double c1 = 1 - std::pow(b1, t - t_begin + 1), c2 = 1 - std::pow(b2, t - t_begin + 1);
+        const double c1 = 1 - std::pow(b1, t + 1), c2 = 1 - std::pow(b2, t + 1);
         for (int i = 0; i < n; ++i) {
             mx[i] = b1 * mx[i] + (1 - b1) * gx[i];
             my[i] = b1 * my[i] + (1 - b1) * gy[i];
