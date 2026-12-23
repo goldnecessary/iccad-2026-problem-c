@@ -112,6 +112,8 @@ The validation set (100 cases, 21–120 blocks, ~256 MB) is downloaded to
 ```bash
 # Build the C++ core (needs g++ >= 9 and the python3.10 dev headers). The first configure
 # downloads HiGHS (LP solver) with CMake FetchContent, so it needs internet access.
+# (~2.5 min from scratch, most of it HiGHS.) ninja lives in .venv/bin, so put it on PATH.
+export PATH=$PWD/.venv/bin:$PATH
 .venv/bin/cmake -S . -B build -G Ninja -DPython_EXECUTABLE=$PWD/.venv/bin/python
 .venv/bin/cmake --build build
 
